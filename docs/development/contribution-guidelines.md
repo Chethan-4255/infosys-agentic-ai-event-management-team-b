@@ -1,0 +1,242 @@
+# Project Contribution Guidelines
+
+Welcome to the **AI Event Management System** contribution guidelines. This document outlines our coding standards, architectural conventions, file organization, testing rules, and PR review procedures.
+
+Every team member is expected to adhere to these guidelines to ensure clean, maintainable, and robust code across both the Python backend and Next.js frontend.
+
+---
+
+## 1. Monorepo File Organization
+
+To keep the repository orderly, follow this directory layout when adding new features or components:
+
+```text
+infosys-agentic-ai-event-management-team-b/
+├── backend/
+│   ├── agent/                # LangGraph nodes, agent state, system prompts, graph compilation
+│   │   ├── graph.py          # StateGraph definition & MemorySaver binding
+│   │   ├── nodes.py          # Agent reasoning node, tool executor, output formatter, error node
+│   │   ├── prompts.py        # System prompt templates & structured output prompts
+│   │   └── state.py          # AgentState TypedDict & AgentResponse Pydantic models
+│   ├── api/                  # FastAPI routers, request/response models, middleware
+│   │   ├── __init__.py
+│   │   └── chat.py           # POST /api/chat, GET /health, lifespan event handlers
+│   ├── database/             # SQLite connection pooling, table schemas, seed fixtures
+│   │   └── db.py             # Schema creation, transactions, conflict query helpers
+│   ├── documents/            # Raw policy markdown files for RAG ingestion
+│   ├── observability/        # Structured logging, timing utilities, ContextVar session tracing
+│   │   └── logger.py         # Logger setup, JSON log formatter, execution context manager
+│   ├── rag/                  # ChromaDB vector store initialization and semantic retrieval
+│   │   └── knowledge.py      # Chroma client, ONNX MiniLM embedding function, search_event_knowledge tool
+│   ├── tests/                # Pytest suites covering tools, DB constraints, RAG, and API
+│   │   └── test_tools.py     # 11 unit & integration test functions
+│   ├── tools/                # LangChain @tool functions callable by LLM agent
+│   │   ├── event_tools.py    # search_events, create_event, update_event, cancel_event, get_event_details
+│   │   ├── registration_tools.py # register_participant, cancel_registration
+│   │   └── venue_tools.py    # check_venue_availability
+│   ├── .env.example          # Template environment file
+│   └── requirements.txt      # Backend Python dependencies
+├── frontend/
+│   ├── public/               # Static icons, SVG assets, public images
+│   ├── src/
+│   │   ├── app/              # Next.js 16 App Router pages and route layouts
+│   │   │   ├── (auth)/       # Authentication route group: /login, /register
+│   │   │   ├── (main)/       # Main application layout with Navbar & Sidebar
+│   │   │   │   ├── admin/    # Admin views: /admin/users, /admin/agent-activity
+│   │   │   │   ├── dashboard/# /dashboard view
+│   │   │   │   ├── events/   # /events list and /events/[id] detail view
+│   │   │   │   ├── venues/   # /venues availability view
+│   │   │   │   ├── registrations/ # /registrations view
+│   │   │   │   └── ai-assistant/  # /ai-assistant interactive chat interface
+│   │   │   ├── globals.css   # Global styles & Tailwind CSS v4 directives
+│   │   │   ├── layout.tsx    # Root layout with font definitions
+│   │   │   └── page.tsx      # Root index (redirects to /dashboard)
+│   │   └── components/       # Reusable React UI components
+│   │       ├── layout/       # App shell components (Navbar.tsx, Sidebar.tsx)
+│   │       ├── events/       # Event cards, forms, filters (Planned)
+│   │       ├── venues/       # Venue cards, schedule grids (Planned)
+│   │       └── chat/         # Chat message feed, input bar (Planned)
+│   ├── package.json          # Frontend dependencies & npm scripts
+│   └── tsconfig.json         # Strict TypeScript configuration
+└── docs/                     # Architectural, database, API, and development docs
+    ├── api/                  # API specification and contract docs
+    ├── architecture/         # High-level architecture and agent flow diagrams
+    ├── database/             # SQLite schema and entity relationship diagrams
+    └── development/          # setup-guide.md, git-workflow.md, contribution-guidelines.md
+```
+
+### Where Should Your New File Go?
+- **Adding a new agent tool?** Place the tool function in `backend/tools/<module>_tools.py` and register it in `backend/agent/nodes.py`.
+- **Adding a new database table or query?** Add the table definition or query helper in `backend/database/db.py`.
+- **Adding a new policy document for RAG?** Add the text to `DEFAULT_KNOWLEDGE_DOCUMENTS` in `backend/rag/knowledge.py` or place a markdown file in `backend/documents/`.
+- **Adding a new UI component?** Place it inside `frontend/src/components/<category>/<ComponentName>.tsx`.
+- **Adding a new route?** Place it inside `frontend/src/app/(main)/<route-name>/page.tsx`.
+
+---
+
+## 2. Code Style & Standards
+
+### Python Standards (Backend)
+
+1. **PEP 8 Compliance**: Follow PEP 8 guidelines for formatting, indentation (4 spaces), and naming conventions.
+2. **Type Annotations**:
+   - Every function signature **must** have explicit argument and return type hints.
+   - Use `from __future__ import annotations` at the top of every module to support modern union syntax (e.g., `str | None` instead of `Optional[str]`).
+   ```python
+   from __future__ import annotations
+   from typing import Any
+
+   def calculate_discount(price: float, discount_percent: float = 0.0) -> float:
+       """Calculate the discounted price given base price and percentage."""
+       if discount_percent < 0 or discount_percent > 100:
+           raise ValueError("Discount must be between 0 and 100.")
+       return round(price * (1.0 - (discount_percent / 100.0)), 2)
+   ```
+3. **Docstrings**:
+   - Provide clear docstrings for all modules, classes, and public functions.
+   - For LangChain `@tool` functions, write descriptive docstrings because **the Groq LLM uses the docstring for tool selection and reasoning**.
+4. **Pydantic v2**:
+   - Use `pydantic.BaseModel` with explicit `Field(..., description=...)` annotations for request payloads and tool input schemas.
+   - Do not use deprecated Pydantic v1 methods (e.g., use `.model_dump()` instead of `.dict()`).
+5. **Database Transaction Safety**:
+   - Never write raw unparameterized SQL (always use `?` placeholders to prevent SQL injection).
+   - Use the `with get_db_connection(immediate=True) as conn:` context manager for write operations to handle concurrency safely with SQLite's `BEGIN IMMEDIATE`.
+6. **Observability**:
+   - Use the application logger: `logger = get_logger(__name__)`.
+   - Never use bare `print()` statements in backend code.
+   - Use `with log_execution(logger, "action_name", metadata=...):` around significant operations.
+
+---
+
+### TypeScript & React Standards (Frontend)
+
+1. **Strict TypeScript Mode**:
+   - All code must pass `tsc` with zero errors under `strict: true`.
+   - Avoid using `any`. Define explicit interfaces or types for props, state, and API models.
+   ```typescript
+   interface EventCardProps {
+     id: number;
+     title: string;
+     category: "conference" | "workshop" | "networking" | "general";
+     startTime: string;
+     capacity: number;
+     availableSeats: number;
+     onRegister?: (eventId: number) => void;
+   }
+   ```
+2. **Next.js 16 & React 19 Conventions**:
+   - Mark client-interactive components explicitly with `"use client";` at the very top of the file (e.g., components with `useState`, `useEffect`, or event handlers).
+   - Use standard Next.js `<Link href="...">` for client-side navigation.
+   - Use Next.js layout composition rather than manually re-rendering navigation on every page.
+3. **Tailwind CSS v4 Utility Classes**:
+   - Use Tailwind utility classes for all styling. Avoid custom arbitrary inline CSS styles where utilities exist.
+   - Ensure color palettes match our design system (primarily `slate-` for neutrals and `indigo-` for primary brand accents).
+   - Ensure responsive design using `sm:`, `md:`, and `lg:` breakpoints.
+4. **Icons**: Use icons exclusively from `lucide-react` to maintain visual consistency across all pages.
+
+---
+
+## 3. High-Traffic Shared Files & Coordination Rules
+
+Because 6 team members work on different modules simultaneously, certain files are touched by multiple sub-teams. Modifying these files requires **advance coordination** to avoid severe merge conflicts.
+
+> [!IMPORTANT]
+> Always notify the team in chat before altering any of the following shared files:
+
+### Shared File Coordination Matrix
+
+| File Path | Responsible Subsystems | Why It Is Shared | Coordination Rule |
+| :--- | :--- | :--- | :--- |
+| `backend/database/db.py` | Database, Backend, Tools, Auth | Defines database schema, migrations, connection manager, seed data, and conflict helpers. | **Notify Database Lead**. Schema changes must be backward-compatible with existing seed data and test suites. |
+| `backend/agent/nodes.py` | Agentic AI, Tools, RAG | Contains `ALL_TOOLS` list, `TOOLS_BY_NAME`, intent classifier, and LLM reasoning node. | **Notify Agent Lead**. When adding a new tool, only append your tool to `ALL_TOOLS`. Do not modify other tool bindings or prompts without discussion. |
+| `backend/api/chat.py` | Backend, Agent, Observability, Auth | FastAPI application entry point, route definitions (`/api/chat`, `/health`), and lifespan handlers. | **Notify Backend Lead**. Any middleware (CORS, Auth) or route changes must preserve existing request/response contracts. |
+| `frontend/src/components/layout/Navbar.tsx` | Frontend, Auth | Displays portal branding, notifications, user profile, and logout actions. | Coordinate with Auth team when replacing static "Intern User" with dynamic session state. |
+| `frontend/src/components/layout/Sidebar.tsx` | Frontend, All Subsystems | Contains main navigation items and admin route links for all 6 pages. | If adding or modifying sidebar navigation paths, ensure the route page stub exists before merging. |
+
+---
+
+## 4. Testing Requirements
+
+A PR will **not** be merged without passing tests.
+
+### Backend Testing (`backend/tests/`)
+1. **Run existing tests**:
+   ```bash
+   cd backend
+   pytest -v
+   ```
+   All 11 tests in `tests/test_tools.py` must pass.
+2. **Adding tests for new tools or logic**:
+   - Every new LangChain tool must have accompanying tests in `backend/tests/` covering:
+     - **Happy path**: Standard valid input producing expected output.
+     - **Constraint violation**: E.g., time overlap, capacity exceeded, duplicate participant registration.
+     - **Input validation failure**: Invalid datetime formats, negative capacity, blank fields.
+3. **Database isolation in tests**:
+   - Always use the `isolated_db` Pytest fixture (or a temporary SQLite file) so your tests do not mutate `data/events.db`.
+
+### Frontend Verification
+1. **Linter Check**:
+   ```bash
+   cd frontend
+   npm run lint
+   ```
+   Must complete with zero ESLint warnings or errors.
+2. **Build Check**:
+   ```bash
+   cd frontend
+   npm run build
+   ```
+   Verifies that TypeScript compiles and all static pages bundle cleanly.
+
+---
+
+## 5. Documentation Requirements
+
+High-quality documentation is a first-class deliverable for this project.
+
+1. **Tool Docstrings**: Every `@tool` in `backend/tools/` must include a detailed docstring explaining:
+   - What the tool does.
+   - The required and optional input arguments.
+   - The structure of the returned dictionary (`success`, `data`, `error`).
+2. **Architecture & API Documentation**:
+   - When adding a new API endpoint, document the request payload, response schema, and status codes in `docs/api/`.
+   - When altering database schemas, update the schema documentation in `docs/database/`.
+3. **Distinguish Implemented vs Planned Features**:
+   - Never claim an unimplemented feature is working in documentation.
+   - Use clear badges or callouts:
+     - ✅ **IMPLEMENTED**
+     - 🟡 **STUB / IN PROGRESS**
+     - ⏳ **PLANNED**
+
+---
+
+## 6. Pull Request (PR) Checklist
+
+Before clicking **"Create Pull Request"**, verify every item on this checklist:
+
+- [ ] **Tests Pass**: `cd backend && pytest -v` passes with zero failures.
+- [ ] **Linter Passes**: `cd frontend && npm run lint` passes with zero errors.
+- [ ] **Build Succeeds**: `cd frontend && npm run build` completes without errors.
+- [ ] **No Secrets Committed**: Verified with `git status` that `.env`, API keys, or private tokens are not staged.
+- [ ] **No Artifacts Committed**: Verified that `data/events.db`, `data/chroma_db/`, `logs/*.log`, or `node_modules/` are not staged.
+- [ ] **Conventional Commit Messages**: All commits follow `type(scope): description`.
+- [ ] **Branch Synced**: Branch has been rebased onto latest `origin/main` (`git fetch origin && git rebase origin/main`).
+- [ ] **Documentation Updated**: Relevant markdown files in `docs/` and docstrings have been updated.
+- [ ] **Shared Files Coordinated**: Notified teammates if touching `db.py`, `nodes.py`, `chat.py`, or layout components.
+
+---
+
+## 7. Code Review Process
+
+1. **Submit PR**: Assign at least one reviewer from the relevant functional area.
+2. **Automated / Manual Review**: Reviewers inspect the diff for:
+   - Architectural fit and adherence to monorepo structure.
+   - Error handling (graceful failures instead of unhandled 500 errors).
+   - SQL and state safety.
+3. **Addressing Feedback**:
+   - Make requested changes in your feature branch.
+   - Commit changes with clear messages (`fix(agent): handle empty search result`).
+   - Push to your remote branch to update the PR automatically.
+4. **Approval & Merge**:
+   - Once approved, perform a **Squash and merge**.
+   - Delete the feature branch on GitHub to keep the repository uncluttered.
