@@ -98,10 +98,10 @@ export default function RegistrationsPage() {
   };
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-white to-fuchsia-50 p-5 md:p-8">
+    <div className="min-h-screen bg-linear-to-br from-blue-50 via-white to-fuchsia-50 p-5 md:p-8">
 
       {/* PAGE HEADER */}
-      <div className="relative mb-8 overflow-hidden rounded-2xl bg-gradient-to-r from-fuchsia-600 via-purple-600 to-blue-600 p-7 text-white shadow-xl md:p-9">
+      <div className="relative mb-8 overflow-hidden rounded-2xl bg-linear-to-r from-fuchsia-600 via-purple-600 to-blue-600 p-7 text-white shadow-xl md:p-9">
 
         {/* Decorative background */}
         <div className="absolute -right-10 -top-16 h-52 w-52 rounded-full bg-cyan-300/30 blur-3xl" />
@@ -189,7 +189,7 @@ export default function RegistrationsPage() {
       <div className="mt-8 overflow-hidden rounded-2xl border border-violet-200 bg-white shadow-lg">
 
         {/* SECTION HEADING */}
-        <div className="border-b border-violet-100 bg-gradient-to-r from-fuchsia-100 via-purple-100 to-blue-100 p-5 md:p-6">
+        <div className="border-b border-violet-100 bg-linear-to-r from-fuchsia-100 via-purple-100 to-blue-100 p-5 md:p-6">
 
           <h2 className="text-xl font-bold text-violet-950">
             📋 Registration History
@@ -247,7 +247,7 @@ export default function RegistrationsPage() {
             <table className="w-full text-left text-sm">
 
               {/* Table Heading */}
-              <thead className="bg-gradient-to-r from-fuchsia-100 via-violet-100 to-blue-100 text-violet-950">
+              <thead className="bg-linear-to-r from-fuchsia-100 via-violet-100 to-blue-100 text-violet-950">
 
                 <tr>
                   <th className="whitespace-nowrap px-5 py-4 font-bold">
@@ -371,7 +371,7 @@ export default function RegistrationsPage() {
               registrations
             </p>
 
-            <span className="rounded-full border border-violet-100 bg-gradient-to-r from-fuchsia-100 to-blue-100 px-4 py-2 text-xs font-semibold text-violet-700">
+            <span className="rounded-full border border-violet-100 bg-linear-to-r from-fuchsia-100 to-blue-100 px-4 py-2 text-xs font-semibold text-violet-700">
               ✨ EventAI Portal
             </span>
 
