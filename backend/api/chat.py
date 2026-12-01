@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field, field_validator
 from agent.graph import get_agent_graph, run_agent_turn
 from agent.state import AgentResponse
 from api.auth import router as auth_router
+from api.errors import service_error_handler
+from api.venues import router as venues_router
 from core.config import get_settings
 from database.db import get_db_connection, init_db, utc_now_iso
 from observability.logger import (
@@ -28,6 +30,7 @@ from observability.logger import (
     setup_logging,
 )
 from rag.knowledge import initialize_knowledge_base
+from services.exceptions import ServiceError
 
 load_dotenv()
 logger = get_logger("api.chat")
@@ -95,6 +98,10 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(venues_router)
+
+# Business errors raised by the service layer become 404, 409, or 400 responses.
+app.add_exception_handler(ServiceError, service_error_handler)
 
 
 @app.exception_handler(RequestValidationError)
