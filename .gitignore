@@ -23,6 +23,8 @@ env/
 *.sqlite
 *.sqlite3
 data/
+# The frontend sample data folder is source code, not a local database.
+!frontend/src/data/
 chroma_db/
 
 # Logs

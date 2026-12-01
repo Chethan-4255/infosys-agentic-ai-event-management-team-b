@@ -1,1 +1,1 @@
-import { redirect } from "next/navigation"; export default function HomePage() { redirect("/dashboard"); }
+export { default } from "./(auth)/login/page";
