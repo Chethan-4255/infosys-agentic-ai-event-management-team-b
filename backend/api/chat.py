@@ -11,12 +11,14 @@ from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from agent.graph import get_agent_graph, run_agent_turn
-from api.auth import router as auth_router
 from agent.state import AgentResponse
+from api.auth import router as auth_router
+from core.config import get_settings
 from database.db import get_db_connection, init_db, utc_now_iso
 from observability.logger import (
     get_logger,
@@ -79,6 +81,17 @@ app = FastAPI(
     description="Backend-only LangGraph + Groq + FastAPI agent for event, venue, registration, and policy management.",
     version="1.0.0",
     lifespan=lifespan,
+)
+
+# Browsers block a page on one origin (the Next.js app on localhost:3000) from calling
+# an API on another (this server on localhost:8000) unless the API allows that origin.
+# The allowed origins come from CORS_ORIGINS in .env.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=get_settings().cors_origins,
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
 )
 
 app.include_router(auth_router)
