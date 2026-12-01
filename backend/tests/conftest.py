@@ -5,12 +5,13 @@ from __future__ import annotations
 from typing import Iterator
 
 import pytest
+from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
 import models  # noqa: F401  (registers every table on Base.metadata)
 from database.base import Base
-from database.session import create_db_engine
+from database.session import create_db_engine, get_db
 
 
 @pytest.fixture()
@@ -28,3 +29,27 @@ def db_session(db_engine: Engine) -> Iterator[Session]:
     factory = sessionmaker(bind=db_engine, expire_on_commit=False)
     with factory() as session:
         yield session
+
+
+@pytest.fixture()
+def client(db_engine: Engine) -> Iterator[TestClient]:
+    """Provide an API test client whose requests use the isolated test database.
+
+    The client is created without running the app's startup code, so tests do not
+    need a Groq API key or the ChromaDB knowledge base.
+    """
+    # Imported here because loading the app also loads the agent, which is slow.
+    from api.chat import app
+
+    factory = sessionmaker(bind=db_engine, expire_on_commit=False)
+
+    def override_get_db() -> Iterator[Session]:
+        session = factory()
+        try:
+            yield session
+        finally:
+            session.close()
+
+    app.dependency_overrides[get_db] = override_get_db
+    yield TestClient(app)
+    app.dependency_overrides.pop(get_db, None)

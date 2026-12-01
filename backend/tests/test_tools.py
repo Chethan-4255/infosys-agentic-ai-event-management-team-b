@@ -331,10 +331,12 @@ def test_api_health_and_chat_endpoint(
     monkeypatch.setattr(chat_module, "run_agent_turn", fake_run_agent_turn)
     monkeypatch.setattr(chat_module, "initialize_knowledge_base", lambda *a, **kw: 0)
 
-    # Verify expected FastAPI routes are registered on the app
+    # Verify expected FastAPI routes are registered on the app.
+    # Routers added with include_router appear as one entry without a path, so skip those.
     route_methods = {
         (route.path, tuple(sorted(route.methods or [])))
         for route in chat_module.app.routes
+        if hasattr(route, "path")
     }
     assert ("/health", ("GET",)) in route_methods
     assert ("/api/chat", ("POST",)) in route_methods

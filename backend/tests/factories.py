@@ -7,6 +7,7 @@ from typing import Any
 
 from sqlalchemy.orm import Session
 
+from core.security import create_access_token
 from models import Event, Registration, User, Venue
 
 DEFAULT_EVENT_START = datetime(2027, 1, 15, 10, 0, tzinfo=timezone.utc)
@@ -64,3 +65,9 @@ def make_registration(session: Session, user: User, event: Event, **overrides: A
     session.add(registration)
     session.flush()
     return registration
+
+
+def auth_headers(user: User) -> dict[str, str]:
+    """Return the Authorization header that logs the test client in as this user."""
+    token = create_access_token(user_id=user.id, role=user.role)
+    return {"Authorization": f"Bearer {token}"}

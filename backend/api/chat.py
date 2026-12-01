@@ -9,11 +9,13 @@ from typing import Any
 import uvicorn
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
+from fastapi.encoders import jsonable_encoder
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
 
 from agent.graph import get_agent_graph, run_agent_turn
+from api.auth import router as auth_router
 from agent.state import AgentResponse
 from database.db import get_db_connection, init_db, utc_now_iso
 from observability.logger import (
@@ -79,6 +81,8 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
+app.include_router(auth_router)
+
 
 @app.exception_handler(RequestValidationError)
 async def validation_exception_handler(
@@ -90,7 +94,9 @@ async def validation_exception_handler(
         status_code=422,
         content={
             "error": "Validation error",
-            "details": exc.errors(),
+            # jsonable_encoder is needed because errors from our own validators
+            # carry the original exception object, which plain JSON cannot encode.
+            "details": jsonable_encoder(exc.errors()),
             "timestamp": utc_now_iso(),
         },
     )
