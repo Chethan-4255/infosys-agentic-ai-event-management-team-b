@@ -1,4 +1,4 @@
-"""FastAPI application exposing the POST /api/chat and GET /health endpoints."""
+"""FastAPI application: mounts every router and exposes POST /api/chat and GET /health."""
 
 from __future__ import annotations
 
@@ -14,16 +14,21 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field, field_validator
+from sqlalchemy import inspect, text
 
+from agent.context import AgentUser
 from agent.graph import get_agent_graph, run_agent_turn
 from agent.state import AgentResponse
 from api.auth import router as auth_router
+from api.deps import CurrentUser
 from api.errors import service_error_handler
 from api.events import router as events_router
 from api.registrations import router as registrations_router
+from api.users import router as users_router
 from api.venues import router as venues_router
 from core.config import get_settings
-from database.db import get_db_connection, init_db, utc_now_iso
+from database.session import get_engine
+from database.types import utc_now_iso
 from observability.logger import (
     get_logger,
     log_execution,
@@ -66,11 +71,27 @@ class ChatResponse(BaseModel):
     timestamp: str
 
 
+def _warn_if_database_is_not_ready() -> None:
+    """Log a clear hint at startup when the database is unreachable or has no tables yet.
+
+    The app still starts, so /health can report the problem instead of the
+    server refusing to boot.
+    """
+    try:
+        if not inspect(get_engine()).has_table("users"):
+            logger.warning(
+                "Database has no tables yet. Run: uv run alembic upgrade head "
+                "and then: uv run python -m database.seed"
+            )
+    except Exception as exc:
+        logger.warning("Database is not reachable (check DATABASE_URL): %s", exc)
+
+
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize logging, SQLite database, ChromaDB knowledge base, and LangGraph."""
+    """Initialize logging, the database check, the ChromaDB knowledge base, and LangGraph."""
     setup_logging()
-    init_db(seed=True)
+    _warn_if_database_is_not_ready()
     try:
         initialize_knowledge_base()
     except Exception as exc:
@@ -103,6 +124,7 @@ app.include_router(auth_router)
 app.include_router(venues_router)
 app.include_router(events_router)
 app.include_router(registrations_router)
+app.include_router(users_router)
 
 # Business errors raised by the service layer become 404, 409, or 400 responses.
 app.add_exception_handler(ServiceError, service_error_handler)
@@ -141,10 +163,10 @@ async def unhandled_exception_handler(_request: Request, exc: Exception) -> JSON
 
 @app.get("/health")
 def health_check() -> dict[str, Any]:
-    """Verify API and SQLite database readiness."""
+    """Verify that the API is up and the database answers a query."""
     try:
-        with get_db_connection() as conn:
-            conn.execute("SELECT 1").fetchone()
+        with get_engine().connect() as connection:
+            connection.execute(text("SELECT 1"))
         return {"status": "ok", "database": "ready", "timestamp": utc_now_iso()}
     except Exception as exc:
         logger.exception("Health check failed")
@@ -152,13 +174,23 @@ def health_check() -> dict[str, Any]:
 
 
 @app.post("/api/chat", response_model=ChatResponse)
-def chat(request: ChatRequest) -> ChatResponse:
-    """Process a natural-language event management turn with state and structured output."""
+def chat(request: ChatRequest, user: CurrentUser) -> ChatResponse:
+    """Process one chat message for the logged-in user.
+
+    The agent acts on behalf of that user: "register me" registers them, and
+    actions that need an admin are refused for regular users.
+    """
     session_id = request.session_id.strip() if request.session_id else str(uuid.uuid4())
+    # Conversations are kept per user, so nobody can continue or read another
+    # user's chat by guessing its session id.
+    thread_id = f"user-{user.id}:{session_id}"
+    agent_user = AgentUser(id=user.id, name=user.name, email=user.email, role=user.role)
     token = set_session_id(session_id)
     try:
         with log_execution(logger, "api.chat", session_id=session_id):
-            result = run_agent_turn(session_id=session_id, user_message=request.message)
+            result = run_agent_turn(
+                session_id=thread_id, user_message=request.message, user=agent_user
+            )
             return ChatResponse(
                 session_id=session_id,
                 response=result["response"],

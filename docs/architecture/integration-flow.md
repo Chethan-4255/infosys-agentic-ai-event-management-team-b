@@ -28,7 +28,7 @@ The frontend and backend run as distinct services communicating over HTTP/JSON:
 │       FastAPI REST Service      │
 │  - CORS Middleware              │
 │  - LangGraph Agent Engine       │
-│  - SQLite 3 & ChromaDB          │
+│  - PostgreSQL & ChromaDB        │
 └─────────────────────────────────┘
 ```
 
@@ -74,7 +74,7 @@ sequenceDiagram
     participant API as FastAPI POST /api/chat
     participant Graph as LangGraph Orchestrator
     participant Model as Groq LLM Inference
-    participant Store as SQLite / ChromaDB
+    participant Store as PostgreSQL / ChromaDB
 
     Attendee->>UI: Types: "What events are happening this week?"
     UI->>UI: Append user bubble to local chat state
@@ -111,7 +111,7 @@ sequenceDiagram
     participant API as FastAPI Backend
     participant Graph as LangGraph
     participant Tools as Event & Venue Tools
-    participant DB as SQLite (BEGIN IMMEDIATE)
+    participant DB as PostgreSQL (row locks)
 
     Organizer->>UI: "Book Innovation Hub on 2026-12-15 from 10:00 to 14:00 for 50 people"
     UI->>API: POST /api/chat { message, session_id }
@@ -207,7 +207,7 @@ All API responses strictly adhere to standard HTTP status codes:
 | `200 OK` | Success | Normal agent processing turn completed | Full `ChatResponse` JSON payload |
 | `422 Unprocessable Entity` | Validation Failure | Blank message, missing required fields, or invalid types | `{"error": "Validation error", "details": [...], "timestamp": "..."}` |
 | `500 Internal Server Error` | Unhandled Agent Error | Unexpected exception during inference or tool execution | `{"error": "Internal server error", "timestamp": "..."}` |
-| `503 Service Unavailable` | Dependency Failure | SQLite database inaccessible or locked during health check | `{"detail": "Database unavailable: ...", "status_code": 503}` |
+| `503 Service Unavailable` | Dependency Failure | PostgreSQL database unreachable during health check | `{"detail": "Database unavailable: ...", "status_code": 503}` |
 
 ### Frontend Error Handling Recommendation
 In Next.js components, wraps fetch calls with defensive error handling:

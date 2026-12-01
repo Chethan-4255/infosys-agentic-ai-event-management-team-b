@@ -222,8 +222,13 @@ def test_require_admin_refuses_a_normal_user(db_session: Session) -> None:
 # --- shared validation error format --------------------------------------------------
 
 
-def test_blank_chat_message_returns_422_not_a_server_error(client: TestClient) -> None:
-    response = client.post("/api/chat", json={"message": "   "})
+def test_blank_chat_message_returns_422_not_a_server_error(
+    client: TestClient, db_session: Session
+) -> None:
+    user = make_user(db_session)
+    db_session.commit()
+
+    response = client.post("/api/chat", json={"message": "   "}, headers=auth_headers(user))
 
     assert response.status_code == 422
     assert response.json()["error"] == "Validation error"

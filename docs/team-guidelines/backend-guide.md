@@ -1,302 +1,165 @@
-# Backend API Developer Onboarding & Contribution Guide
+# Backend API Developer Guide
 
-> **Module Role**: Backend & REST API Engineering (FastAPI, Pydantic v2, Uvicorn, ASGI Middleware)
-> **Repository**: `infosys-agentic-ai-event-management-team-b`
-> **Target Directory**: `backend/`
-> **Status**: **In Development** (`POST /api/chat` and `GET /health` implemented; RESTful endpoints for events, venues, registrations, and CORS middleware awaiting implementation)
+> **Module**: REST API and business logic (FastAPI, Pydantic v2, SQLAlchemy)
+> **Code**: `backend/api/`, `backend/schemas/`, `backend/services/`
+> **Status**: Implemented. Events, venues, registrations, users, auth, and chat endpoints with CORS enabled.
 
----
-
-## A. Module Overview
-
-The backend service is built with **FastAPI** running on **Uvicorn**, serving as the central orchestration and API layer of the monorepo. It exposes endpoints consumed by the Next.js frontend, encapsulates business logic for event coordination, integrates directly with the **LangGraph Agent**, queries the **ChromaDB RAG** vector store, and interfaces with the **SQLite** database.
-
-### Current Implementation State
-- **Implemented Endpoints**:
-  - `GET /health`: Checks database readiness and returns UTC timestamp (`{"status": "ok", "database": "ready"}`).
-  - `POST /api/chat`: Handles conversational requests, passes user messages to LangGraph via `run_agent_turn(session_id, user_message)`, and returns structured responses (`AgentResponse`) along with execution logs and session identifiers.
-- **Lifespan Management**: `api/chat.py` defines an `asynccontextmanager` lifespan that configures logging, initializes and seeds the SQLite database (`init_db(seed=True)`), pre-seeds ChromaDB knowledge documents, and compiles the agent graph on startup.
-- **Structured Error Handling**: Centralized exception handlers for `RequestValidationError` (returning HTTP 422 with timestamp) and unhandled server errors (returning HTTP 500 without leaking stack traces).
-
-> [!WARNING]
-> **Pending Deliverables**: While the conversational chat endpoint is functional, standard RESTful CRUD endpoints for **events**, **venues**, and **registrations** are not yet implemented. Furthermore, **CORS is not currently configured**, which will block the Next.js frontend running at `http://localhost:3000` from making browser-based API calls. This system is **not production-ready**.
+The full API contract is in [../api/api-contracts.md](../api/api-contracts.md).
 
 ---
 
-## B. Folder Ownership & Monorepo Boundaries
-
-As the Backend developer, you own the API routing layer and collaborate on the database and observability modules.
+## A. The Three Layers
 
 ```text
-backend/
-â”œâ”€â”€ api/                                   # [PRIMARY OWNERSHIP] FastAPI routes & handlers
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â”œâ”€â”€ chat.py                            # [IMPLEMENTED] Entry app with /api/chat and /health
-â”‚   â”œâ”€â”€ events.py                          # [PLANNED] /api/v1/events REST endpoints (CRUD)
-â”‚   â”œâ”€â”€ venues.py                          # [PLANNED] /api/v1/venues REST endpoints (availability)
-â”‚   â”œâ”€â”€ registrations.py                   # [PLANNED] /api/v1/registrations REST endpoints
-â”‚   â””â”€â”€ auth.py                            # [SHARED WITH AUTH] /api/v1/auth endpoints
-â”œâ”€â”€ database/                              # [SHARED WITH DB DEV]
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â””â”€â”€ db.py                              # SQLite connection pool, queries, seed scripts
-â”œâ”€â”€ observability/                         # [SHARED]
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â””â”€â”€ logger.py                          # ContextVar session tracing, file logger, timers
-â”œâ”€â”€ agent/                                 # [OWNED BY AGENTIC AI DEV]
-â”‚   â”œâ”€â”€ graph.py, nodes.py, prompts.py, state.py
-â”œâ”€â”€ rag/                                   # [OWNED BY RAG DEV]
-â”‚   â””â”€â”€ knowledge.py
-â”œâ”€â”€ tools/                                 # [OWNED BY AGENTIC AI DEV]
-â”œâ”€â”€ tests/                                 # Pytest suite
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â””â”€â”€ test_tools.py                      # Integration tests for tools, DB, and API
-â”œâ”€â”€ .env.example                           # Sample configuration variables
-â””â”€â”€ pyproject.toml                         # Python dependencies
+api/        Routers. Read the request, check who is calling, call a service, return the result.
+services/   Business rules. No FastAPI imports. Raise errors from services/exceptions.py.
+schemas/    Pydantic models for request bodies and responses.
+```
+
+A router should stay a few lines long. Any rule ("an event cannot exceed its venue's capacity") goes in a service, because the agent tools in `backend/tools/` call the same services. A rule written in a router would not apply in the chat.
+
+```text
+REST:  router ──► service ──► models ──► PostgreSQL
+Chat:  agent ──► tool ──► the same service ──► PostgreSQL
 ```
 
 ---
 
-## C. Prerequisites
+## B. Setup
 
-Before writing backend code, ensure you have:
-1. **Python Environment**: Python `3.10` or higher (`3.11+` recommended). Verify with `python --version`.
-2. **Frameworks & Libraries**:
-   - **FastAPI**: Dependency injection (`Depends`), router composition (`APIRouter`), background tasks, status codes.
-   - **Pydantic v2**: BaseModel schemas, `@field_validator`, serialization with `.model_dump()`.
-   - **Asynchronous Python**: Familiarity with `async def` endpoints, `asynccontextmanager` lifespans, and ASGI server architectures.
-   - **Uvicorn**: ASGI web server runner with hot-reload capabilities.
+From `backend/`:
 
----
-
-## D. Initial Setup
-
-Follow these exact steps to run the backend service on your local machine:
-
-### 1. Navigate to the Backend Directory
-```powershell
-cd d:\Projects\infosys-agentic-ai-event-management-team-b\backend
-```
-
-### 2. Create and Activate Virtual Environment
-```powershell
-python -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-### 3. Install Python Dependencies
-```powershell
+```bash
 uv sync
+cp .env.example .env            # set DATABASE_URL, JWT_SECRET_KEY, GROQ_API_KEY
+uv run alembic upgrade head
+uv run python -m database.seed --admin-email admin@example.com --admin-name "Team Admin"
+uv run uvicorn api.chat:app --reload --port 8000
 ```
 
-### 4. Configure Environment Variables
-Copy `.env.example` to `.env`:
-```powershell
-copy .env.example .env
-```
-Ensure `.env` contains:
-```ini
-GROQ_API_KEY=your_groq_api_key_here
-GROQ_MODEL=llama-3.3-70b-versatile
-DB_PATH=data/events.db
-CHROMA_PERSIST_DIR=data/chroma_db
-LOG_LEVEL=INFO
-LOG_FILE=logs/agent.log
-```
-
-### 5. Launch the FastAPI Development Server
-```powershell
-uvicorn api.chat:app --reload --host 0.0.0.0 --port 8000
-```
-- Interactive Swagger UI: `http://localhost:8000/docs`
-- ReDoc alternative: `http://localhost:8000/redoc`
-- Health check: `http://localhost:8000/health`
+Open http://localhost:8000/docs. Log in with `POST /api/auth/login`, click **Authorize**, and paste the `access_token`.
 
 ---
 
-## E. Development Workflow
+## C. Adding an Endpoint
 
-### 1. Adding Modular REST Endpoints (`APIRouter`)
-To prevent `api/chat.py` from becoming bloated, modularize new endpoints using FastAPI `APIRouter`:
-1. Create `backend/api/events.py`:
-   ```python
-   from fastapi import APIRouter, HTTPException, Query, status
-   from pydantic import BaseModel, Field
-   from database.db import get_db_connection, row_to_dict
+**1. Schema** in `schemas/`:
 
-   router = APIRouter(prefix="/api/v1/events", tags=["Events"])
-
-   @router.get("/")
-   def list_events(
-       category: str | None = None,
-       status_filter: str = Query(default="scheduled", alias="status"),
-   ):
-       with get_db_connection() as conn:
-           query = "SELECT * FROM events WHERE status = ?"
-           params = [status_filter]
-           if category:
-               query += " AND category = ?"
-               params.append(category)
-           rows = conn.execute(query, params).fetchall()
-           return {"events": [row_to_dict(r) for r in rows]}
-   ```
-2. Mount the router in the main application (`api/chat.py` or entry point):
-   ```python
-   from api.events import router as events_router
-   app.include_router(events_router)
-   ```
-
-### 2. Designing Pydantic v2 Schemas
-Always define explicit request and response models:
-- Use `Field(..., description="...")` with validation bounds (`min_length`, `ge`, `le`).
-- Provide clean validation error messages using `@field_validator`.
-- Never expose raw database rows or leak sensitive internal identifiers without normalization.
-
-### 3. Interfacing with Database & Data Access Helpers
-Do not write ad-hoc connection handling. Always use the context manager from `database.db`:
 ```python
-from database.db import get_db_connection, row_to_dict
+class VenueCreate(BaseModel):
+    """Body of POST /api/venues."""
 
-with get_db_connection(immediate=True) as conn:
-    # immediate=True begins an immediate transaction to lock writes
-    cursor = conn.execute(
-        "UPDATE events SET title = ? WHERE id = ?",
-        (new_title, event_id),
-    )
-    if cursor.rowcount == 0:
-        raise HTTPException(status_code=404, detail="Event not found")
+    name: str = Field(..., min_length=1, max_length=150, description="Unique venue name.")
+    capacity: int = Field(..., ge=1, description="Maximum number of people the venue holds.")
 ```
 
-### 4. Structured Logging & Observability
-Use the existing logging module `observability.logger`:
+**2. Service** in `services/`:
+
 ```python
-from observability.logger import get_logger, log_execution
+def create_venue(session: Session, data: VenueCreate) -> Venue:
+    """Create a venue.
 
-logger = get_logger("api.events")
-
-with log_execution(logger, "create_event", event_title=title):
-    # Timed block with automatic latency and parameter logging
-    ...
+    Raises:
+        ConflictError: another venue already has this name.
+    """
+    _ensure_name_is_free(session, data.name)
+    venue = Venue(**data.model_dump())
+    session.add(venue)
+    session.commit()
+    return venue
 ```
+
+**3. Route** in `api/`:
+
+```python
+@router.post("", response_model=VenueRead, status_code=status.HTTP_201_CREATED)
+def create_venue(data: VenueCreate, _admin: AdminUser, db: DbSession) -> Venue:
+    """Create a venue. ADMIN only."""
+    return venue_service.create_venue(db, data)
+```
+
+**4. Mount** a new router in `api/chat.py` with `app.include_router(...)`.
+
+**5. Test and document** it (sections E and F).
 
 ---
 
-## F. Integration Guidelines
+## D. Errors
 
-### 1. Enabling CORS Middleware for the Next.js Frontend
-Currently, CORS is not enabled. You must add `CORSMiddleware` in `api/chat.py` to allow the frontend to communicate with your server:
-```python
-from fastapi.middleware.cors import CORSMiddleware
+Raise one of these from a service. `api/errors.py` turns it into the response; routers need no `try`/`except`.
 
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=[
-        "http://localhost:3000",
-        "http://127.0.0.1:3000",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
-```
+| Raise | HTTP status | Use for |
+| :--- | :---: | :--- |
+| `NotFoundError("Event 99 not found.")` | 404 | The row does not exist |
+| `ConflictError("...")` | 409 | Double booking, duplicate, full event |
+| `InvalidInputError("...")` | 400 | Values that break a business rule |
+| `PermissionDeniedError("...")` | 403 | The user may not do this |
 
-> [!IMPORTANT]
-> Without this middleware, browser requests from `http://localhost:3000` will be blocked by Same-Origin Policy with `Cross-Origin Request Blocked` errors.
+The message is shown to the user, so write it as a full, clear sentence. Pass `details={...}` to attach extra data, such as the conflicting bookings.
 
-### 2. Interfacing with the Agentic AI Module
-The AI chat endpoint in `api/chat.py` invokes the agent workflow:
-```python
-from agent.graph import run_agent_turn
-
-result = run_agent_turn(session_id=session_id, user_message=request.message)
-# result contains:
-# - "response": AgentResponse (Pydantic model)
-# - "execution_logs": list of node latency and tool trace dictionaries
-```
-Do not invoke LLM calls directly in endpoint handlers; always route agent requests through `run_agent_turn` to preserve conversational checkpointing via `MemorySaver`.
-
-### 3. Collaborating with the Authentication Developer
-When user authentication is introduced:
-- Protect write endpoints using FastAPI's dependency injection system: `Depends(get_current_user)`.
-- Extract user context (`user_id`, `role`) from validated JWT tokens in incoming `Authorization: Bearer <token>` headers.
+Field validation belongs in the Pydantic schema and produces a `422` automatically.
 
 ---
 
-## G. Testing
+## E. Access Control
 
-Test backend components using `pytest` and `httpx`.
-
-### 1. Running Tests
-From the `backend/` directory:
-```powershell
-pytest -v
-```
-To run specific tests:
-```powershell
-pytest -v tests/test_tools.py -k test_api_health_and_chat_endpoint
-```
-
-### 2. Writing Endpoint Integration Tests
-Use `TestClient` or `httpx.AsyncClient` with an isolated database fixture:
 ```python
-import pytest
-from fastapi.testclient import TestClient
-from api.chat import app
-
-@pytest.fixture
-def client():
-    return TestClient(app)
-
-def test_health_endpoint(client):
-    response = client.get("/health")
-    assert response.status_code == 200
-    assert response.json()["status"] == "ok"
-    assert response.json()["database"] == "ready"
-
-def test_chat_validation_error(client):
-    # Blank message should trigger 422 Unprocessable Entity
-    response = client.post("/api/chat", json={"message": "   "})
-    assert response.status_code == 422
+from api.deps import AdminUser, CurrentUser, DbSession
 ```
 
----
+- `CurrentUser`: any logged-in user. `401` without a valid token.
+- `AdminUser`: admins only. `403` for a regular user.
+- `DbSession`: a database session for this request.
 
-## H. Git Contribution Workflow
-
-### 1. Branch Naming Convention
-- `feature/backend-cors-setup`
-- `feature/backend-events-rest-api`
-- `feature/backend-venues-api`
-- `feature/backend-registrations-api`
-
-### 2. Commit Message Standards
-- `feat(backend): add cors middleware for frontend localhost:3000`
-- `feat(backend): implement GET and POST /api/v1/events endpoints`
-- `fix(backend): correct 404 response on event conflict check`
-- `test(backend): add test coverage for venue availability endpoint`
-
-### 3. Pull Request Standards
-- PR must include updated API documentation in docstrings.
-- Provide sample request and response payloads in the PR description.
-- All tests must pass cleanly (`pytest -v` output attached).
+Every endpoint except `/health`, `/api/auth/register`, and `/api/auth/login` requires a login.
 
 ---
 
-## I. Backend Completion Checklist
+## F. Testing
 
-- [ ] Complete local setup (`.venv`, `pip install`, `.env` with Groq API key).
-- [ ] Add `CORSMiddleware` to `api/chat.py` permitting `http://localhost:3000`.
-- [ ] Implement `api/events.py` router with:
-  - `GET /api/v1/events` (filterable list)
-  - `GET /api/v1/events/{id}` (single event details)
-  - `POST /api/v1/events` (create event with venue conflict validation)
-  - `PUT /api/v1/events/{id}` (update event)
-  - `DELETE /api/v1/events/{id}` (cancel event and cascade cancellations)
-- [ ] Implement `api/venues.py` router with:
-  - `GET /api/v1/venues` (list active venues)
-  - `GET /api/v1/venues/{id}/availability` (check timeslot conflicts)
-- [ ] Implement `api/registrations.py` router with:
-  - `POST /api/v1/registrations` (register participant)
-  - `DELETE /api/v1/registrations/{id}` (cancel registration)
-- [ ] Mount all routers in the main FastAPI application.
-- [ ] Write pytest integration tests for each REST route in `tests/test_api.py`.
-- [ ] Verify complete test pass with `pytest -v`.
+```bash
+uv run pytest                      # everything
+uv run pytest tests/test_events_api.py
+```
+
+Write a service test and an API test for each feature:
+
+```python
+def test_create_reports_a_double_booking(client, admin, venue):
+    client.post("/api/events", json=new_event(venue.id), headers=auth_headers(admin))
+
+    response = client.post("/api/events", json=new_event(venue.id), headers=auth_headers(admin))
+
+    assert response.status_code == 409
+```
+
+Fixtures and helpers: `client` and `db_session` in `tests/conftest.py`; `make_user`, `make_venue`, `make_event`, `make_registration`, and `auth_headers` in `tests/factories.py`.
+
+Cover the normal case, each business rule being broken, invalid input, and who is allowed to call the endpoint.
+
+---
+
+## G. Conventions
+
+- `from __future__ import annotations` at the top of every module.
+- Type hints on every function, and a docstring that lists what it raises.
+- `logger = get_logger("services.venues")` from `observability.logger`; never `print()`.
+- Read settings with `get_settings()` from `core/config.py`.
+- CORS origins are configured through `CORS_ORIGINS` in `.env`.
+- When an endpoint is added or changed, update `docs/api/api-contracts.md` in the same pull request.
+
+---
+
+## H. Git Workflow
+
+- Branches: `feature/backend-<topic>`, for example `feature/backend-waitlist-api`.
+- Commits: `feat(backend): add waitlist endpoints`, `fix(backend): return 404 for unknown venue`.
+- Pull requests include a sample request and response, and pass `uv run pytest`.
+
+---
+
+## I. Open Work
+
+- [ ] An endpoint that returns agent run history for the Agent Activity page, once runs are saved to `agent_runs`.
+- [ ] Dashboard statistics endpoint (event, registration, and venue counts).
+- [ ] Pagination (`offset`) on the event and user lists.

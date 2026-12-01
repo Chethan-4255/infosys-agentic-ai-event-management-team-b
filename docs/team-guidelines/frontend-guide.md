@@ -214,16 +214,30 @@ The AI Assistant page (`src/app/(main)/ai-assistant/page.tsx`) must send convers
   ```
 
 > [!IMPORTANT]
-> **CORS Notice**: The backend currently requires CORS configuration from the Backend developer to allow requests originating from `http://localhost:3000`. If you see browser CORS errors in development, coordinate with the Backend team to ensure `CORSMiddleware` is active.
+> **Login required**: `POST /api/chat` needs the header `Authorization: Bearer <access_token>`. Without it the backend returns `401`.
+>
+> **CORS**: The backend accepts browser requests from `http://localhost:3000` and `http://127.0.0.1:3000`. Other origins are added through `CORS_ORIGINS` in `backend/.env`.
 
-### 2. Planned REST Endpoints (`/api/v1/*`)
-Prepare your service clients (e.g., `src/lib/api.ts`) to consume standard REST endpoints once implemented by the backend developer:
-- `GET /health`: Health verification (`{"status": "ok", "database": "ready"}`)
-- `GET /api/v1/events`: Fetch events list with query filters (`?query=...&category=...&status=...`)
-- `GET /api/v1/events/{id}`: Fetch single event details and registration count
-- `GET /api/v1/venues`: Fetch venue list and availability windows
-- `POST /api/v1/registrations`: Register participant for an event
-- `DELETE /api/v1/registrations/{id}`: Cancel participant registration
+### 2. REST Endpoints
+Every endpoint below is implemented. Request and response shapes are in `docs/api/api-contracts.md`. Read the backend address from `NEXT_PUBLIC_API_URL` and keep the calls in one client module (for example `src/lib/api.ts`).
+
+**Login flow**
+1. `POST /api/auth/login` (or `/api/auth/register`) returns `access_token` and a `user` object with `role` (`ADMIN` or `USER`).
+2. Store the token and send it as `Authorization: Bearer <access_token>` on every other call.
+3. On a `401` response, clear the token and go to `/login`.
+
+| Page | Endpoints |
+| :--- | :--- |
+| `/login`, `/register` | `POST /api/auth/login`, `POST /api/auth/register`, `GET /api/auth/me` |
+| `/events` | `GET /api/events` with `query`, `category`, `status`, `start_date`, `end_date`, `limit` |
+| `/events/[id]` | `GET /api/events/{id}`, `POST /api/events/{id}/register`, `DELETE /api/events/{id}/register` |
+| `/venues` | `GET /api/venues`, `GET /api/venues/availability`, `GET /api/venues/{id}/availability` |
+| `/registrations` | `GET /api/registrations/me`, `DELETE /api/events/{id}/register` |
+| `/ai-assistant` | `POST /api/chat` |
+| `/admin/users` | `GET /api/users`, `POST /api/users`, `PATCH /api/users/{id}` |
+| Admin event and venue forms | `POST`, `PUT`, `DELETE /api/events/{id}`, `POST`, `PUT /api/venues/{id}`, `GET /api/events/{id}/registrations` |
+
+Errors come back as `{"detail": "message"}` with status `400`, `401`, `403`, `404`, or `409`. Field validation errors use status `422` with a `details` list. Show `detail` to the user.
 
 ---
 

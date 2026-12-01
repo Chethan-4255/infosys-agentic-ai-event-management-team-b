@@ -51,6 +51,8 @@ class AgentState(TypedDict):
 
     messages: Annotated[list[BaseMessage], add_messages]
     session_id: str
+    # The logged-in user as a plain dict (see agent.context.AgentUser), or None.
+    user: dict[str, Any] | None
     structured_output: AgentResponse | None
     error: str | None
     execution_trace: list[dict[str, Any]]

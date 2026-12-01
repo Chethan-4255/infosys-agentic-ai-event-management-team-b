@@ -110,14 +110,21 @@ def cancel_registration(session: Session, user: User, event_id: int) -> Registra
     return _mark_cancelled(session, registration)
 
 
-def cancel_registration_by_id(session: Session, registration_id: int) -> Registration:
-    """Cancel a registration by its id. The caller decides who is allowed to do this.
+def cancel_registration_by_id(
+    session: Session, registration_id: int, owner_id: int | None = None
+) -> Registration:
+    """Cancel a registration by its id.
+
+    Pass ``owner_id`` to allow it only when the registration belongs to that user.
+    Someone else's registration is reported as not found, so ids cannot be probed.
 
     Raises:
-        NotFoundError: no registration has this id.
+        NotFoundError: no registration has this id, or it belongs to another user.
         ConflictError: the registration is already cancelled.
     """
     registration = session.get(Registration, registration_id)
+    if registration is not None and owner_id is not None and registration.user_id != owner_id:
+        registration = None
     if registration is None:
         raise NotFoundError(f"Registration {registration_id} not found.")
     if registration.status == RegistrationStatus.CANCELLED.value:

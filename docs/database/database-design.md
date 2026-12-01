@@ -1,248 +1,273 @@
-# 🗄️ Database Design & Relational Schema
+# Database Design & Relational Schema
 
-This document details the relational database architecture, Entity-Relationship (ER) model, index strategies, transaction locking patterns, and initial seed datasets implemented for the **Smart Event Management Platform**.
+This document describes the database of the **Smart Event Management Platform**: its tables, the rules the database enforces, how the schema is changed, and the starter data.
 
 > [!NOTE]
-> - Database Engine: **SQLite 3**
-> - Storage Location: `backend/data/events.db` (Configurable via `DB_PATH`)
-> - Foreign Keys: Strictly enabled (`PRAGMA foreign_keys = ON;`)
-> - Transaction Locking: `BEGIN IMMEDIATE;` to serialize concurrent write operations
+> - Database engine: **PostgreSQL** (the automated tests run on in-memory SQLite)
+> - Access: **SQLAlchemy 2** ORM models in `backend/models/`
+> - Schema changes: **Alembic** migrations in `backend/database/migrations/`
+> - Connection: `DATABASE_URL` in `backend/.env`, read through `core/config.py`
 
 ---
 
-## 1. Entity-Relationship (ER) Diagram
-
-The datastore consists of three primary tables structured in a 1-to-Many hierarchy:
+## 1. Entity-Relationship Diagram
 
 ```mermaid
 erDiagram
+    USERS ||--o{ REGISTRATIONS : makes
+    USERS ||--o{ EVENTS : creates
     VENUES ||--o{ EVENTS : hosts
     EVENTS ||--o{ REGISTRATIONS : has
+    USERS ||--o{ AGENT_SESSIONS : owns
+    AGENT_SESSIONS ||--o{ AGENT_RUNS : contains
+    AGENT_RUNS ||--o{ TOOL_CALLS : runs
+    USERS ||--o{ AUDIT_LOGS : performs
+    KNOWLEDGE_DOCUMENTS ||--o{ KNOWLEDGE_CHUNKS : "is split into"
 
+    USERS {
+        int id PK
+        string name
+        string email UK
+        string password_hash
+        string role "ADMIN or USER"
+        bool is_active
+    }
     VENUES {
-        INTEGER id PK "AUTOINCREMENT"
-        TEXT name UK "UNIQUE NOT NULL"
-        TEXT location "NOT NULL"
-        INTEGER capacity "NOT NULL, CHECK (capacity > 0)"
-        TEXT amenities "NOT NULL, JSON Array"
-        REAL hourly_rate "NOT NULL, DEFAULT 0.0"
-        INTEGER is_active "NOT NULL, DEFAULT 1"
+        int id PK
+        string name UK
+        string location
+        int capacity
+        json amenities
+        float hourly_rate
+        bool is_active
     }
-
     EVENTS {
-        INTEGER id PK "AUTOINCREMENT"
-        TEXT title "NOT NULL"
-        TEXT description "NOT NULL DEFAULT ''"
-        INTEGER venue_id FK "REFERENCES venues(id)"
-        TEXT start_time "NOT NULL ISO-8601"
-        TEXT end_time "NOT NULL ISO-8601"
-        INTEGER capacity "NOT NULL, CHECK (capacity > 0)"
-        TEXT status "NOT NULL DEFAULT 'scheduled'"
-        TEXT category "NOT NULL DEFAULT 'general'"
-        TEXT organizer "NOT NULL DEFAULT 'Event Team'"
-        TEXT created_at "NOT NULL ISO-8601"
-        TEXT updated_at "NOT NULL ISO-8601"
+        int id PK
+        string title
+        int venue_id FK
+        datetime start_time
+        datetime end_time
+        int capacity
+        string status
+        int created_by FK
     }
-
     REGISTRATIONS {
-        INTEGER id PK "AUTOINCREMENT"
-        INTEGER event_id FK "REFERENCES events(id)"
-        TEXT participant_name "NOT NULL"
-        TEXT participant_email "NOT NULL"
-        TEXT ticket_type "NOT NULL DEFAULT 'standard'"
-        TEXT status "NOT NULL DEFAULT 'confirmed'"
-        TEXT registered_at "NOT NULL ISO-8601"
-        TEXT cancelled_at "NULLABLE ISO-8601"
+        int id PK
+        int user_id FK
+        int event_id FK
+        string ticket_type
+        string status
+        datetime registered_at
+        datetime cancelled_at
     }
 ```
 
 ---
 
-## 2. Table Specifications
+## 2. Core Tables
 
-### 2.1 `venues` Table
-Stores physical or virtual venues available for event hosting.
+### `users` — `models/user.py`
 
-```sql
-CREATE TABLE IF NOT EXISTS venues (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE,
-    location TEXT NOT NULL,
-    capacity INTEGER NOT NULL CHECK (capacity > 0),
-    amenities TEXT NOT NULL DEFAULT '[]',
-    hourly_rate REAL NOT NULL DEFAULT 0.0,
-    is_active INTEGER NOT NULL DEFAULT 1
-);
-```
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | integer | Primary key |
+| `name` | varchar(150) | |
+| `email` | varchar(254) | Unique. Stored trimmed and in lower case |
+| `password_hash` | varchar(255) | bcrypt hash. The plain password is never stored |
+| `role` | varchar(20) | `ADMIN` or `USER` (check constraint). Default `USER` |
+| `is_active` | boolean | `false` suspends the account |
+| `created_at`, `updated_at` | timestamptz | UTC |
 
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `INTEGER` | Primary Key, Autoincrement | Unique venue identifier |
-| `name` | `TEXT` | Unique, Not Null | Human-readable venue name |
-| `location` | `TEXT` | Not Null | Building, room, or geographical description |
-| `capacity` | `INTEGER` | Not Null, `CHECK (capacity > 0)` | Maximum safe attendee capacity (fire code limit) |
-| `amenities` | `TEXT` | Not Null, Default `'[]'` | JSON array of available equipment (e.g., `["stage", "4k_projector"]`) |
-| `hourly_rate` | `REAL` | Not Null, Default `0.0` | Rental cost per hour in USD |
-| `is_active` | `INTEGER` | Not Null, Default `1` | `1` = active/bookable, `0` = decommissioned/maintenance |
+### `venues` — `models/venue.py`
 
----
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | integer | Primary key |
+| `name` | varchar(150) | Unique |
+| `location` | varchar(255) | |
+| `capacity` | integer | Must be greater than 0 |
+| `amenities` | JSON | List of strings |
+| `hourly_rate` | float | Must not be negative |
+| `is_active` | boolean | Inactive venues cannot host new events |
 
-### 2.2 `events` Table
-Stores scheduled events hosted within venues.
+### `events` — `models/event.py`
 
-```sql
-CREATE TABLE IF NOT EXISTS events (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    title TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    venue_id INTEGER NOT NULL,
-    start_time TEXT NOT NULL,
-    end_time TEXT NOT NULL,
-    capacity INTEGER NOT NULL CHECK (capacity > 0),
-    status TEXT NOT NULL DEFAULT 'scheduled'
-        CHECK (status IN ('scheduled', 'cancelled', 'completed')),
-    category TEXT NOT NULL DEFAULT 'general',
-    organizer TEXT NOT NULL DEFAULT 'Event Team',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    FOREIGN KEY (venue_id) REFERENCES venues(id)
-);
-```
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | integer | Primary key |
+| `title` | varchar(200) | |
+| `description` | text | |
+| `venue_id` | integer | Foreign key to `venues.id` |
+| `start_time`, `end_time` | timestamptz | UTC. `end_time` must be after `start_time` |
+| `capacity` | integer | Must be greater than 0 |
+| `status` | varchar(20) | `scheduled`, `cancelled`, or `completed` |
+| `category` | varchar(50) | For example `workshop` |
+| `organizer` | varchar(150) | |
+| `created_by` | integer | Foreign key to `users.id`, set to null if that user is deleted |
+| `created_at`, `updated_at` | timestamptz | UTC |
 
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `INTEGER` | Primary Key, Autoincrement | Unique event identifier |
-| `title` | `TEXT` | Not Null | Event title |
-| `description` | `TEXT` | Not Null, Default `''` | Long-form event description |
-| `venue_id` | `INTEGER` | Not Null, FK -> `venues(id)` | Venue where the event takes place |
-| `start_time` | `TEXT` | Not Null | UTC ISO-8601 start timestamp (`YYYY-MM-DDTHH:MM:SSZ`) |
-| `end_time` | `TEXT` | Not Null | UTC ISO-8601 end timestamp (strictly `> start_time`) |
-| `capacity` | `INTEGER` | Not Null, `CHECK (capacity > 0)` | Maximum seats (must not exceed `venues.capacity`) |
-| `status` | `TEXT` | Not Null, CHECK enum | Status: `'scheduled'`, `'cancelled'`, or `'completed'` |
-| `category` | `TEXT` | Not Null, Default `'general'` | Category: `'conference'`, `'workshop'`, `'networking'`, etc. |
-| `organizer` | `TEXT` | Not Null, Default `'Event Team'` | Organizing department, team, or individual |
-| `created_at` | `TEXT` | Not Null | Creation timestamp in UTC ISO-8601 |
-| `updated_at` | `TEXT` | Not Null | Last modification timestamp in UTC ISO-8601 |
+Events are never deleted. Cancelling sets `status` to `cancelled`, which keeps the history and frees the venue.
+
+### `registrations` — `models/registration.py`
+
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | integer | Primary key |
+| `user_id` | integer | Foreign key to `users.id`. Deleted with the user |
+| `event_id` | integer | Foreign key to `events.id` |
+| `ticket_type` | varchar(20) | `standard`, `vip`, `speaker`, or `student` |
+| `status` | varchar(20) | `confirmed` or `cancelled` |
+| `registered_at` | timestamptz | UTC |
+| `cancelled_at` | timestamptz | Null while confirmed |
+
+Registrations are cancelled, not deleted, so a user's history is kept.
 
 ---
 
-### 2.3 `registrations` Table
-Tracks attendee ticket bookings and cancellations.
+## 3. Supporting Tables
 
-```sql
-CREATE TABLE IF NOT EXISTS registrations (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    event_id INTEGER NOT NULL,
-    participant_name TEXT NOT NULL,
-    participant_email TEXT NOT NULL,
-    ticket_type TEXT NOT NULL DEFAULT 'standard'
-        CHECK (ticket_type IN ('standard', 'vip', 'speaker', 'student')),
-    status TEXT NOT NULL DEFAULT 'confirmed'
-        CHECK (status IN ('confirmed', 'cancelled')),
-    registered_at TEXT NOT NULL,
-    cancelled_at TEXT,
-    FOREIGN KEY (event_id) REFERENCES events(id)
-);
-```
+### Agent observability — `models/agent.py`
 
-| Column | Type | Constraints | Description |
-| :--- | :--- | :--- | :--- |
-| `id` | `INTEGER` | Primary Key, Autoincrement | Unique registration ticket identifier |
-| `event_id` | `INTEGER` | Not Null, FK -> `events(id)` | Event the ticket is booked for |
-| `participant_name` | `TEXT` | Not Null | Full legal name of the participant |
-| `participant_email` | `TEXT` | Not Null | Lowercased, validated email address |
-| `ticket_type` | `TEXT` | Not Null, CHECK enum | Ticket tier: `'standard'`, `'vip'`, `'speaker'`, `'student'` |
-| `status` | `TEXT` | Not Null, CHECK enum | Ticket state: `'confirmed'` or `'cancelled'` |
-| `registered_at` | `TEXT` | Not Null | Registration booking timestamp in UTC ISO-8601 |
-| `cancelled_at` | `TEXT` | Nullable | Cancellation timestamp (populated if ticket cancelled) |
+| Table | One row is | Main columns |
+| :--- | :--- | :--- |
+| `agent_sessions` | One chat conversation | `session_key` (unique), `user_id`, `started_at`, `last_active_at` |
+| `agent_runs` | One user message handled by the agent | `run_id` (unique UUID), `session_id`, `user_id`, `user_request`, `intent`, `final_response`, `status` (`success` or `error`), `error`, `latency_ms`, `created_at` |
+| `tool_calls` | One tool executed during a run | `run_id`, `sequence`, `tool_name`, `tool_input` (JSON), `tool_output` (JSON), `success`, `error`, `latency_ms` |
+
+Together these hold every field the roadmap's logging section lists. Deleting a session deletes its runs and their tool calls.
+
+### `audit_logs` — `models/audit.py`
+
+A permanent record of who changed what: `user_id`, `action` (for example `user.update`), `entity_type`, `entity_id`, `details` (JSON with old and new values), `created_at`. Written through `services/audit_service.py`. User management writes to it today.
+
+### Knowledge base — `models/knowledge.py`
+
+| Table | One row is | Main columns |
+| :--- | :--- | :--- |
+| `knowledge_documents` | One policy or FAQ file | `title`, `source` (unique file name), `category`, `content_hash` |
+| `knowledge_chunks` | One piece of a document's text | `document_id`, `chunk_index`, `content` |
+
+The embedding column is not part of these tables yet. It is added with the pgvector extension when the RAG pipeline is moved from ChromaDB to PostgreSQL.
 
 ---
 
-## 3. Database Indexes
+## 4. Rules Enforced by the Database
 
-To maintain performance under high read frequencies and enforce business integrity at the database level:
+| Rule | How |
+| :--- | :--- |
+| One account per email | Unique constraint on `users.email` |
+| Role is `ADMIN` or `USER` | Check constraint |
+| Capacity is positive | Check constraints on `venues.capacity` and `events.capacity` |
+| An event ends after it starts | Check constraint on `events` |
+| Status values are valid | Check constraints on `events.status`, `registrations.status`, `agent_runs.status` |
+| A user has one confirmed registration per event | Partial unique index on `(event_id, user_id)` where `status = 'confirmed'` |
+| Rows point at existing rows | Foreign keys |
 
-```sql
--- 1. Partial Unique Index: Prevent multiple active tickets for the same email per event
-CREATE UNIQUE INDEX IF NOT EXISTS idx_unique_active_registration
-    ON registrations(event_id, lower(participant_email))
-    WHERE status = 'confirmed';
+The partial unique index ignores cancelled rows, which is what lets a user register again after cancelling.
 
--- 2. Composite Index: Optimize venue conflict queries across time windows
-CREATE INDEX IF NOT EXISTS idx_events_venue_time
-    ON events(venue_id, start_time, end_time);
+### Indexes
 
--- 3. Status Index: Optimize filtering active vs cancelled events
-CREATE INDEX IF NOT EXISTS idx_events_status
-    ON events(status);
-```
+| Index | Purpose |
+| :--- | :--- |
+| `ix_events_venue_time` on `(venue_id, start_time, end_time)` | Venue double-booking check |
+| `ix_events_status` | Filtering events by status |
+| `ix_registrations_user_id` | "My registrations" |
+| `ix_agent_runs_created_at`, `ix_agent_runs_session_id`, `ix_agent_runs_user_id` | Agent activity listing |
+| `ix_tool_calls_run_id` | Tool calls of a run |
+| `ix_audit_logs_entity`, `ix_audit_logs_created_at`, `ix_audit_logs_user_id` | History of one row, recent activity |
 
-### Why a Partial Unique Index?
-The `idx_unique_active_registration` index allows a participant who previously cancelled their registration (`status = 'cancelled'`) to re-register for the same event later, while strictly prohibiting more than one simultaneous `'confirmed'` registration for the same email address.
+Every constraint and index has a fixed name (see `NAMING_CONVENTION` in `database/base.py`) so migrations can change them by name.
 
 ---
 
-## 4. Concurrency & Transaction Strategy
+## 5. Rules Enforced by the Services
 
-### 1. Foreign Key Enforcement
-By default in SQLite, foreign key validation is disabled. Our connection manager (`get_db_connection()`) executes `PRAGMA foreign_keys = ON;` immediately on opening every connection:
-- Prevents creating events referencing non-existent venues.
-- Prevents creating registrations referencing non-existent events.
+Some rules need more than one row and live in `backend/services/`:
 
-### 2. Immediate Transaction Locking (`BEGIN IMMEDIATE;`)
-To eliminate race conditions during concurrent bookings:
+- **No double booking.** Two non-cancelled events at the same venue cannot overlap. An event that ends exactly when another starts is allowed. The venue row is locked while a booking is checked and written.
+- **Event fits its venue.** An event's capacity cannot exceed the venue's capacity, and a venue cannot be shrunk below an upcoming event.
+- **No overbooking.** A registration is refused when the event is full. The event row is locked while seats are counted, so two people cannot take the last seat.
+- **Capacity cannot drop below the number registered.**
+- **Only scheduled events accept registrations.**
+- **Cancelling an event cancels its confirmed registrations.**
+
+Row locks (`SELECT ... FOR UPDATE`) take effect on PostgreSQL. SQLite ignores them, which is acceptable for tests.
+
+---
+
+## 6. Dates and Times
+
+Every datetime column uses the `UTCDateTime` type from `database/types.py`. It stores UTC and always returns timezone-aware UTC values, on both PostgreSQL and SQLite. A datetime without a timezone is treated as UTC.
+
+---
+
+## 7. Changing the Schema
+
+Run these from `backend/`.
+
+```bash
+uv run alembic upgrade head                              # apply all migrations
+uv run alembic revision --autogenerate -m "add column"   # create a migration after changing a model
+uv run alembic downgrade -1                              # undo the last migration
+```
+
+After changing a model, always create a migration and commit it with the model. `tests/test_migrations.py` fails when the models and the migrations disagree.
+
+| Migration | Creates |
+| :--- | :--- |
+| `create_core_tables` | `users`, `venues`, `events`, `registrations` |
+| `add_agent_audit_and_knowledge_tables` | `agent_sessions`, `agent_runs`, `tool_calls`, `audit_logs`, `knowledge_documents`, `knowledge_chunks` |
+
+---
+
+## 8. Starter Data
+
+```bash
+uv run python -m database.seed
+uv run python -m database.seed --admin-email admin@example.com --admin-name "Team Admin"
+```
+
+The seed adds what is missing and is safe to run again. The admin password is read from the `SEED_ADMIN_PASSWORD` environment variable, or asked for at a prompt. An existing admin's password is never changed.
+
+**Venues**
+
+| Name | Location | Capacity | Hourly rate |
+| :--- | :--- | :---: | :---: |
+| Grand Ballroom | Building A, Level 1 | 300 | 450 |
+| Innovation Hub | Building B, Level 3 | 80 | 180 |
+| Executive Boardroom | Building A, Level 5 | 25 | 120 |
+| Rooftop Pavilion | Building C, Rooftop | 150 | 320 |
+
+**Events** (added only when the events table is empty, dated a few days after the seed runs)
+
+| Title | Venue | Capacity | Category |
+| :--- | :--- | :---: | :--- |
+| Annual AI Builders Summit | Grand Ballroom | 250 | conference |
+| LangGraph Hands-On Workshop | Innovation Hub | 60 | workshop |
+| Founders & Tech Networking Mixer | Rooftop Pavilion | 120 | networking |
+
+---
+
+## 9. Using the Database in Code
+
+In an endpoint, take a session from the `DbSession` dependency and call a service:
+
 ```python
-@contextmanager
-def get_db_connection(immediate: bool = False) -> Iterator[sqlite3.Connection]:
-    conn = sqlite3.connect(db_path, timeout=15.0)
-    conn.row_factory = sqlite3.Row
-    try:
-        conn.execute("PRAGMA foreign_keys = ON;")
-        if immediate:
-            conn.execute("BEGIN IMMEDIATE;")
-        yield conn
-        conn.commit()
-    except Exception:
-        conn.rollback()
-        raise
-    finally:
-        conn.close()
-```
-When `immediate=True`, SQLite instantly obtains a write lock (`RESERVED` lock). Any concurrent transaction attempting another `BEGIN IMMEDIATE` will wait up to the 15.0s timeout rather than causing an inconsistent read-then-write collision.
+from api.deps import CurrentUser, DbSession
+from services import event_service
 
-### 3. Venue Conflict Query Logic
-A venue conflict occurs if an existing non-cancelled event overlaps the interval `[start_time, end_time)`:
-```sql
-SELECT id, title, start_time, end_time, status
-FROM events
-WHERE venue_id = :venue_id
-  AND status != 'cancelled'
-  AND start_time < :end_time
-  AND end_time > :start_time
+@router.get("/api/events/{event_id}")
+def get_event(event_id: int, _user: CurrentUser, db: DbSession):
+    return event_service.get_event(db, event_id)
 ```
 
----
+In a script or an agent tool, open a session with `session_scope()`, which commits on success and rolls back on an error:
 
-## 5. Seed Data Inventory
+```python
+from database.session import session_scope
 
-When `init_db(seed=True)` executes on an empty database, the following datasets are seeded:
+with session_scope() as session:
+    events = event_service.search_events(session, category="workshop")
+```
 
-### 5.1 Seeded Venues (4 Records)
-1. **Grand Ballroom**: Building A, Level 1; Capacity 300; $450/hr. Amenities: `["stage", "4k_projector", "sound_system", "catering_kitchen"]`.
-2. **Innovation Hub**: Building B, Level 3; Capacity 80; $180/hr. Amenities: `["whiteboards", "dual_screens", "high_speed_wifi", "video_conferencing"]`.
-3. **Executive Boardroom**: Building A, Level 5; Capacity 25; $120/hr. Amenities: `["conference_phone", "4k_display", "espresso_bar"]`.
-4. **Rooftop Pavilion**: Building C, Rooftop; Capacity 150; $320/hr. Amenities: `["outdoor_lighting", "acoustic_pa", "lounge_seating"]`.
-
-### 5.2 Seeded Events (3 Records)
-1. **Annual AI Builders Summit**:
-   - Venue: Grand Ballroom (Venue ID: 1)
-   - Date: Now + 3 days (09:00Z to 17:00Z)
-   - Capacity: 250 | Category: `conference` | Organizer: `AI Platform Team`
-2. **LangGraph Hands-On Workshop**:
-   - Venue: Innovation Hub (Venue ID: 2)
-   - Date: Now + 5 days (13:00Z to 16:00Z)
-   - Capacity: 60 | Category: `workshop` | Organizer: `Developer Relations`
-3. **Founders & Tech Networking Mixer**:
-   - Venue: Rooftop Pavilion (Venue ID: 4)
-   - Date: Now + 7 days (18:00Z to 21:00Z)
-   - Capacity: 120 | Category: `networking` | Organizer: `Community Ops`
+In tests, use the `db_session` and `client` fixtures from `tests/conftest.py`. Each test gets a fresh in-memory database.

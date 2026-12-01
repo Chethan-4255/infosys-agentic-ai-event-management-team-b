@@ -4,16 +4,17 @@ from __future__ import annotations
 
 import hashlib
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterator
 
 import pytest
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from sqlalchemy import Engine
 from sqlalchemy.orm import Session
 
+from agent.context import AgentUser, agent_user_context
 from agent.state import AgentResponse
-from database.db import init_db
 from database.seed import seed_database
 from rag.knowledge import initialize_knowledge_base, query_knowledge_base
 from tools.event_tools import (
@@ -24,6 +25,7 @@ from tools.event_tools import (
     update_event,
 )
 from tools.registration_tools import cancel_registration, register_participant
+from models import UserRole
 from tests.factories import make_user
 from tools.venue_tools import check_venue_availability
 
@@ -43,28 +45,21 @@ PARTICIPANTS = ("alice", "bob", "charlie", "dana", "eve")
 
 
 @pytest.fixture()
-def tools_db(patched_session_factory: None, db_session: Session) -> Session:
-    """Provide the database the tools use, seeded with venues, events, and user accounts.
+def tools_db(patched_session_factory: None, db_session: Session) -> Iterator[Session]:
+    """Provide the database the tools use, with the tools running as a logged-in admin.
 
-    Venue ids match the seed order: 1 Grand Ballroom, 2 Innovation Hub,
-    3 Executive Boardroom, 4 Rooftop Pavilion.
+    Seeded with venues, events, and user accounts. Venue ids match the seed order:
+    1 Grand Ballroom, 2 Innovation Hub, 3 Executive Boardroom, 4 Rooftop Pavilion.
     """
     seed_database(db_session)
     for name in PARTICIPANTS:
         make_user(db_session, name=name.title(), email=f"{name}@example.com")
+    admin = make_user(
+        db_session, name="Admin", email="admin@example.com", role=UserRole.ADMIN.value
+    )
     db_session.commit()
-    return db_session
-
-
-@pytest.fixture()
-def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Provide an isolated seeded SQLite database for the legacy health check."""
-    db_file = tmp_path / "test_events.db"
-    log_file = tmp_path / "test.log"
-    monkeypatch.setenv("DB_PATH", str(db_file))
-    monkeypatch.setenv("LOG_FILE", str(log_file))
-    init_db(seed=True)
-    return db_file
+    with agent_user_context(AgentUser(admin.id, admin.name, admin.email, admin.role)):
+        yield db_session
 
 
 def test_create_and_get_event_details(tools_db: Session) -> None:
@@ -380,12 +375,19 @@ def _run_coroutine_sync(coro: Any) -> Any:
 
 
 def test_api_health_and_chat_endpoint(
-    isolated_db: Path,
+    db_engine: Engine,
+    db_session: Session,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     import api.chat as chat_module
 
-    def fake_run_agent_turn(session_id: str, user_message: str) -> dict[str, Any]:
+    seen: dict[str, Any] = {}
+
+    def fake_run_agent_turn(
+        session_id: str, user_message: str, user: AgentUser | None = None
+    ) -> dict[str, Any]:
+        seen["session_id"] = session_id
+        seen["user"] = user
         return {
             "response": AgentResponse(
                 answer=f"Echo: {user_message}",
@@ -400,6 +402,7 @@ def test_api_health_and_chat_endpoint(
 
     monkeypatch.setattr(chat_module, "run_agent_turn", fake_run_agent_turn)
     monkeypatch.setattr(chat_module, "initialize_knowledge_base", lambda *a, **kw: 0)
+    monkeypatch.setattr(chat_module, "get_engine", lambda: db_engine)
 
     # Verify expected FastAPI routes are registered on the app.
     # Routers added with include_router appear as one entry without a path, so skip those.
@@ -422,9 +425,14 @@ def test_api_health_and_chat_endpoint(
     assert health["status"] == "ok"
     assert health["database"] == "ready"
 
+    user = make_user(db_session, name="Alice", email="alice@example.com")
+    db_session.commit()
     req = chat_module.ChatRequest(session_id="sess-123", message="List upcoming events")
-    body = chat_module.chat(req).model_dump()
+    body = chat_module.chat(req, user).model_dump()
     assert body["session_id"] == "sess-123"
+    # The agent is told who is asking, and the conversation is stored per user.
+    assert seen["user"] == AgentUser(user.id, "Alice", "alice@example.com", "USER")
+    assert seen["session_id"] == f"user-{user.id}:sess-123"
     assert body["response"]["intent"] == "general"
     assert body["response"]["actions_taken"] == ["search_events"]
     assert len(body["execution_logs"]) == 1

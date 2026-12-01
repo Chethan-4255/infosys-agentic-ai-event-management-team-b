@@ -18,6 +18,7 @@ Before you begin, ensure your development machine meets the following prerequisi
 | **npm** | `v9.x+` | `v10.x+` | `npm -v` | Bundled with Node.js |
 | **Python** | `3.10.x` | `3.11.x` or `3.12.x` | `python --version` | Required for LangGraph, FastAPI, ChromaDB |
 | **uv** | `0.5+` | Latest | `uv --version` | Backend package manager (`pip install uv`) |
+| **PostgreSQL** | `14` | `16` | `psql --version` | Application database. Can be run with Docker instead (`docker compose up db`) |
 | **Git** | `2.34+` | Latest | `git --version` | Version control & branch management |
 | **Groq API Key** | - | Active Groq Cloud account | - | Required to run LLM agent reasoning |
 
@@ -39,10 +40,14 @@ cd infosys-agentic-ai-event-management-team-b
 
 ```text
 infosys-agentic-ai-event-management-team-b/
-├── backend/                  # FastAPI + LangGraph + SQLite + ChromaDB
+├── backend/                  # FastAPI + LangGraph + PostgreSQL + ChromaDB
 │   ├── agent/                # LangGraph nodes, state, prompts, graph compiler
-│   ├── api/                  # FastAPI app (POST /api/chat, GET /health)
-│   ├── database/             # SQLite connection manager, schema, seed data
+│   ├── api/                  # FastAPI routers: auth, events, venues, registrations, users, chat
+│   ├── core/                 # Settings (config.py) and security (password hashing, JWT)
+│   ├── database/             # SQLAlchemy session, Alembic migrations, seed script
+│   ├── models/               # SQLAlchemy ORM models
+│   ├── schemas/              # Pydantic request and response models
+│   ├── services/             # Business rules shared by the API and the agent tools
 │   ├── observability/        # Structured logging, timing, ContextVar session tracking
 │   ├── rag/                  # ChromaDB vector store (local ONNX MiniLM embeddings)
 │   ├── tests/                # Pytest tool, constraint, and API tests
@@ -64,7 +69,7 @@ infosys-agentic-ai-event-management-team-b/
 
 ## 3. Backend Setup Step-by-Step
 
-The backend runs on Python 3.10+ using FastAPI and LangGraph. It uses an embedded SQLite database (`data/events.db`) and a local ChromaDB vector store (`data/chroma_db`).
+The backend runs on Python 3.10+ using FastAPI and LangGraph. It stores its data in PostgreSQL and keeps the policy knowledge base in a local ChromaDB vector store (`data/chroma_db`).
 
 ### Step 3.1: Navigate to Backend Directory
 
@@ -73,7 +78,7 @@ cd backend
 ```
 
 > [!CAUTION]
-> Always execute backend Python commands with the working directory set to `backend/`. Running from the root repository folder will cause relative database and logging paths (`data/events.db`, `logs/agent.log`) to resolve incorrectly.
+> Always execute backend Python commands with the working directory set to `backend/`. Running from the root repository folder will cause relative database and logging paths (`data/chroma_db`, `logs/agent.log`) to resolve incorrectly.
 
 ### Step 3.2: Create and Activate Virtual Environment
 
@@ -121,6 +126,8 @@ Key dependencies installed include:
 - `langchain-groq`: Groq LLM integration.
 - `chromadb`: Vector database for RAG retrieval using bundled local ONNX embeddings (`all-MiniLM-L6-v2`).
 - `pydantic`: Schema validation and structured outputs.
+- `sqlalchemy`, `alembic` & `psycopg`: Database access, migrations, and the PostgreSQL driver.
+- `pyjwt` & `bcrypt`: Login tokens and password hashing.
 - `pytest` & `httpx`: Testing suite.
 
 ### Step 3.4: Configure Environment Variables
@@ -136,44 +143,59 @@ Copy the example environment configuration into a new `.env` file:
   cp .env.example .env
   ```
 
-Open `backend/.env` in your code editor and provide your Groq API key:
+Open `backend/.env` in your code editor and set at least these values:
 
 ```ini
-# Groq API Configuration
+# Groq API key for the AI assistant
 GROQ_API_KEY=gsk_yourActualGroqApiKeyHere
-GROQ_MODEL=qwen/qwen3.8-27b
 
-# SQLite Database (relative to backend/)
-DB_PATH=data/events.db
+# PostgreSQL connection: user, password, host, port, database name
+DATABASE_URL=postgresql+psycopg://postgres:postgres@localhost:5432/event_management
 
-# ChromaDB Vector Store (relative to backend/)
-CHROMA_PERSIST_DIR=data/chroma_db
-
-# Structured Logging
-LOG_LEVEL=INFO
-LOG_FILE=logs/agent.log
+# Secret that signs login tokens. Generate one with:
+#   python -c "import secrets; print(secrets.token_hex(32))"
+JWT_SECRET_KEY=paste_the_generated_value_here
 ```
+
+The other values in `.env.example` have working defaults. Section 5 explains each one.
 
 > [!TIP]
 > You can obtain a free Groq API key from the [Groq Cloud Console](https://console.groq.com/keys).
 
-### Step 3.5: Run Backend API Server
+### Step 3.5: Prepare the Database
+
+Create an empty database once. With a local PostgreSQL install:
+
+```bash
+createdb -U postgres event_management
+```
+
+Or start PostgreSQL in Docker from the repository root, which creates the database for you:
+
+```bash
+docker compose up -d db
+```
+
+Then, from `backend/`, create the tables and add the starter data:
+
+```bash
+uv run alembic upgrade head
+uv run python -m database.seed --admin-email admin@example.com --admin-name "Team Admin"
+```
+
+The seed command adds 4 venues and 3 sample events and asks for a password for the admin account. It is safe to run again. Run `uv run alembic upgrade head` again whenever you pull new migrations.
+
+### Step 3.6: Run Backend API Server
 
 Start the Uvicorn ASGI server with hot-reload enabled:
 
 ```bash
-uvicorn api.chat:app --reload --host 0.0.0.0 --port 8000
+uv run uvicorn api.chat:app --reload --host 0.0.0.0 --port 8000
 ```
 
-Alternatively, you can run:
-
-```bash
-python -m api.chat
-```
-
-On initial startup, the backend automatically performs the following initialization steps:
+On startup, the backend:
 1. Initializes structured console and rotating file logging (`logs/agent.log`).
-2. Creates the SQLite schema and seeds 4 venues and 3 sample events (`data/events.db`).
+2. Checks the database and logs a warning if it is unreachable or the tables are missing.
 3. Embeds and persists the 5 core policy documents in ChromaDB (`data/chroma_db`).
 4. Compiles the LangGraph `StateGraph` with in-memory `MemorySaver`.
 
@@ -219,14 +241,19 @@ The following table explains all environment variables recognized by the backend
 | :--- | :--- | :--- | :--- |
 | `GROQ_API_KEY` | **Yes** | *None* | Your personal Groq Cloud API key. The agent will raise a runtime error upon invocation if this is unset. |
 | `GROQ_MODEL` | No | `qwen/qwen3.8-27b` | LLM model identifier on Groq (fallback in code: `llama-3.3-70b-versatile`). |
-| `DB_PATH` | No | `data/events.db` | Relative or absolute path to the SQLite database file. Automatically created on boot. |
+| `DATABASE_URL` | **Yes** | `postgresql+psycopg://postgres:postgres@localhost:5432/event_management` | SQLAlchemy connection URL of the PostgreSQL database. |
+| `JWT_SECRET_KEY` | **Yes** | *Development placeholder* | Secret that signs login tokens. Must be 32 characters or more when `APP_ENV=production`. |
+| `JWT_ALGORITHM` | No | `HS256` | Signing algorithm for login tokens. |
+| `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `1440` | How long a login token is valid. |
+| `CORS_ORIGINS` | No | `http://localhost:3000,http://127.0.0.1:3000` | Frontend addresses allowed to call the API, comma-separated. |
+| `APP_ENV` | No | `development` | `development`, `test`, or `production`. |
 | `CHROMA_PERSIST_DIR` | No | `data/chroma_db` | Storage folder for the persistent ChromaDB vector index. |
 | `CHROMA_MODEL_CACHE` | No | *System default* | Optional cache path for ChromaDB's ONNX embedding model files. |
 | `LOG_LEVEL` | No | `INFO` | Python logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
 | `LOG_FILE` | No | `logs/agent.log` | Path for the rotating JSON-structured log file (5 MB per file, 3 backups). |
 
 > [!NOTE]
-> Currently, the frontend does not require a `.env.local` file because API integration is planned for a future phase. When API integration is implemented, a variable such as `NEXT_PUBLIC_API_URL=http://localhost:8000` will be added.
+> The frontend reads the backend address from `NEXT_PUBLIC_API_URL` (for example in `frontend/.env.local`). Use `http://localhost:8000` for local development.
 
 ---
 
@@ -251,54 +278,43 @@ curl http://localhost:8000/health
 ```
 
 ### 2. Interactive Swagger API Documentation
-Open [http://localhost:8000/docs](http://localhost:8000/docs) in your browser. You will see:
-- `GET /health`: Database and service availability check.
-- `POST /api/chat`: Multi-turn conversational endpoint accepting `message` and `session_id`.
+Open [http://localhost:8000/docs](http://localhost:8000/docs) in your browser. It lists every endpoint: auth, events, venues, registrations, users, and chat.
+
+Every endpoint except `/health`, `/api/auth/register`, and `/api/auth/login` needs a login:
+1. Run `POST /api/auth/login` with the admin email and password you seeded.
+2. Copy the `access_token` from the response.
+3. Click **Authorize** at the top of the page and paste the token.
 
 ### 3. Agent Execution Test
-Send a sample natural language query to the AI agent:
+With the token from the previous step, send a message to the AI agent:
 
 - **Using PowerShell**:
   ```powershell
   Invoke-RestMethod -Method Post -Uri "http://localhost:8000/api/chat" `
+    -Headers @{ Authorization = "Bearer <access_token>" } `
     -ContentType "application/json" `
-    -Body '{"session_id": "test-session-1", "message": "What venues are available for 50 people?"}'
+    -Body '{"session_id": "test-session-1", "message": "What venues are available for 50 people tomorrow from 10:00 to 12:00 UTC?"}'
   ```
 
 - **Using curl**:
   ```bash
   curl -X POST http://localhost:8000/api/chat \
+    -H "Authorization: Bearer <access_token>" \
     -H "Content-Type: application/json" \
-    -d "{\"session_id\": \"test-session-1\", \"message\": \"What venues are available for 50 people?\"}"
+    -d '{"session_id": "test-session-1", "message": "What venues are available for 50 people tomorrow from 10:00 to 12:00 UTC?"}'
   ```
 
-**Expected Response Structure:**
-```json
-{
-  "session_id": "test-session-1",
-  "response": {
-    "answer": "...",
-    "intent": "venue_check",
-    "actions_taken": ["check_venue_availability"],
-    "data": { ... },
-    "sources": [],
-    "follow_up_questions": [...]
-  },
-  "execution_logs": [...],
-  "timestamp": "2026-11-30T00:00:00Z"
-}
-```
+The response contains `response.answer`, the `actions_taken` (tool names), and `execution_logs` with timings. The full shape is in `docs/api/api-contracts.md`.
 
 ### 4. Running Backend Unit & Integration Tests
-Run the comprehensive test suite to verify database constraints, tools, RAG embeddings, and the API:
+Run the test suite. It needs no database server and no API key:
 
 ```bash
-# Make sure you are in backend/ with your virtual environment activated
 cd backend
-pytest -v
+uv run pytest
 ```
 
-All 11 tests in `tests/test_tools.py` should pass with green status.
+All tests should pass.
 
 ### 5. Frontend UI Verification
 Open [http://localhost:3000](http://localhost:3000) in your browser:
@@ -315,15 +331,18 @@ To prevent confusion, review what is currently implemented versus planned:
 
 | Module | Status on `main` Branch | Details |
 | :--- | :--- | :--- |
-| **Agent Core (LangGraph)** | ✅ **IMPLEMENTED** | Stateful agent graph with Groq reasoning, tool executor, output formatter, and error handler (`backend/agent/`). |
-| **Database & Tools** | ✅ **IMPLEMENTED** | SQLite database with 9 LangChain tools: event CRUD, conflict checking, registration, venue availability (`backend/database/`, `backend/tools/`). |
+| **Authentication** | ✅ **IMPLEMENTED** | Register, login, JWT, `ADMIN` and `USER` roles (`backend/api/auth.py`, `backend/core/security.py`). |
+| **REST APIs** | ✅ **IMPLEMENTED** | Events, venues, registrations, and user management (`backend/api/`, `backend/services/`). |
+| **Database** | ✅ **IMPLEMENTED** | PostgreSQL through SQLAlchemy with Alembic migrations and a seed script (`backend/models/`, `backend/database/`). |
+| **Agent Core (LangGraph)** | ✅ **IMPLEMENTED** | Stateful agent graph with Groq reasoning, tool executor, output formatter, and error handler (`backend/agent/`). Acts for the logged-in user. |
+| **Agent Tools** | ✅ **IMPLEMENTED** | 9 tools that call the same services as the REST API (`backend/tools/`). |
 | **RAG Knowledge Base** | ✅ **IMPLEMENTED** | ChromaDB with local ONNX embeddings for 5 policy documents (`backend/rag/knowledge.py`). |
-| **Observability** | ✅ **IMPLEMENTED** | Request-scoped structured logging with ContextVar `session_id` tracing (`backend/observability/logger.py`). |
-| **FastAPI Chat Endpoint** | ✅ **IMPLEMENTED** | `POST /api/chat` and `GET /health` with Pydantic validation (`backend/api/chat.py`). |
+| **CORS Middleware** | ✅ **IMPLEMENTED** | The origins in `CORS_ORIGINS` may call the API from a browser. |
+| **Docker** | ✅ **IMPLEMENTED** | `docker-compose.yml` runs PostgreSQL, the backend, and the frontend. |
 | **Frontend Shell** | ✅ **IMPLEMENTED** | Responsive Navbar and Sidebar with routing structure (`frontend/src/components/layout/`). |
-| **Frontend Content Pages** | 🟡 **STUBS** | Route pages exist but contain placeholder text. Full implementations exist in feature branches awaiting PR review. |
-| **Authentication** | ⏳ **PLANNED** | Auth pages exist as stubs; JWT/session auth and user tables are not yet implemented. |
-| **CORS Middleware** | ⏳ **PLANNED** | Not yet configured on FastAPI app. Calling `POST /api/chat` directly from browser JavaScript will be enabled in an upcoming branch. |
+| **Frontend Content Pages** | 🟡 **IN PROGRESS** | Several pages are built with sample data. Pages are not yet connected to the API. |
+| **Agent Run History** | 🟡 **IN PROGRESS** | Tables exist; runs are currently logged to a file and returned in the chat response. |
+| **RAG on pgvector** | ⏳ **PLANNED** | Policy documents will move from ChromaDB to PostgreSQL. |
 
 ---
 
@@ -356,9 +375,9 @@ To prevent confusion, review what is currently implemented versus planned:
 - **Cause**: ChromaDB's default embedding function downloads its ONNX model on initial boot. Slow network or firewall rules can cause a delay.
 - **Fix**: Ensure your machine has internet access during the very first run. The model weights are cached locally once downloaded.
 
-### Issue 5: SQLite Database Locked or Inconsistent State
-- **Cause**: A killed process left an open transaction lock, or tests modified the database.
-- **Fix**: Delete `backend/data/events.db`. On the next server start, the database will be automatically recreated and re-seeded with pristine default records.
+### Issue 5: Database Errors on Startup or Login
+- **Cause**: The database is not running, `DATABASE_URL` is wrong, or the tables have not been created.
+- **Fix**: Open `http://localhost:8000/health`. If it reports the database as unavailable, check that PostgreSQL is running and that `DATABASE_URL` in `backend/.env` is correct. If the error mentions a missing table, run `uv run alembic upgrade head` from `backend/`.
 
 ---
 
@@ -371,7 +390,7 @@ To ensure consistent code quality across our 6-person team, we recommend **Visua
 2. **Pylance** (`ms-python.vscode-pylance`): Rich type-checking and autocompletion for Python.
 3. **ESLint** (`dbaeumer.vscode-eslint`): Lints Next.js and TypeScript files on save.
 4. **Tailwind CSS IntelliSense** (`bradlc.vscode-tailwindcss`): Autocompletion and syntax highlighting for Tailwind utility classes.
-5. **SQLite Viewer** (`qwtel.sqlite-viewer`): Inspect `data/events.db` tables directly inside VS Code.
+5. **PostgreSQL** (`ckolkman.vscode-postgres`) or any SQL client: Inspect the database tables.
 6. **GitLens** (`eamodio.gitlens`): Enhanced Git history and branch visualization.
 
 ### Recommended Workspace Settings (`.vscode/settings.json`)

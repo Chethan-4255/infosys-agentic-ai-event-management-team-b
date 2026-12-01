@@ -14,6 +14,11 @@ def utc_now() -> datetime:
     return datetime.now(timezone.utc)
 
 
+def utc_now_iso() -> str:
+    """Return the current UTC time as text, for example ``2027-01-15T10:00:00Z``."""
+    return utc_now().strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
 def as_utc(value: datetime) -> datetime:
     """Convert a datetime to UTC. A datetime without a timezone is treated as UTC already."""
     if value.tzinfo is None:

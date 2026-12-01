@@ -7,6 +7,7 @@ the REST API turns them into status codes, and the agent tools turn them into a
     NotFoundError      -> 404  the row does not exist
     ConflictError      -> 409  the request clashes with existing data (double booking, duplicate)
     InvalidInputError  -> 400  the values are well-formed but break a business rule
+    PermissionDeniedError -> 403  the user is not allowed to do this
 """
 
 from __future__ import annotations
@@ -37,3 +38,7 @@ class ConflictError(ServiceError):
 
 class InvalidInputError(ServiceError):
     """The request breaks a business rule, such as an event that ends before it starts."""
+
+
+class PermissionDeniedError(ServiceError):
+    """The user is not logged in or is not allowed to perform this action."""

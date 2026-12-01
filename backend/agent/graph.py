@@ -9,6 +9,7 @@ from langchain_core.messages import HumanMessage
 from langgraph.checkpoint.memory import MemorySaver
 from langgraph.graph import END, StateGraph
 
+from agent.context import AgentUser
 from agent.nodes import agent_node, error_handler_node, format_output_node, tool_node
 from agent.state import AgentResponse, AgentState
 from observability.logger import get_logger, log_execution
@@ -63,14 +64,23 @@ def get_agent_graph():
     return compiled
 
 
-def run_agent_turn(session_id: str, user_message: str) -> dict[str, Any]:
-    """Execute one conversation turn for a given session_id and return response + trace."""
+def run_agent_turn(
+    session_id: str,
+    user_message: str,
+    user: AgentUser | None = None,
+) -> dict[str, Any]:
+    """Execute one conversation turn for a session and return response + trace.
+
+    ``user`` is the logged-in user. Tools act on their behalf, and tools that
+    change data refuse to run when it is missing.
+    """
     with log_execution(logger, "graph.run_agent_turn", session_id=session_id):
         graph = get_agent_graph()
         config = {"configurable": {"thread_id": session_id}}
         initial_input: AgentState = {
             "messages": [HumanMessage(content=user_message)],
             "session_id": session_id,
+            "user": user.to_dict() if user else None,
             "structured_output": None,
             "error": None,
             "execution_trace": [],

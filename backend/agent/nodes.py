@@ -11,6 +11,7 @@ from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, System
 from langchain_groq import ChatGroq
 from pydantic import BaseModel, Field
 
+from agent.context import AgentUser, agent_user_context
 from agent.prompts import STRUCTURED_OUTPUT_PROMPT, build_system_prompt
 from agent.state import AgentResponse, AgentState
 from observability.logger import get_logger
@@ -131,7 +132,9 @@ def agent_node(state: AgentState) -> dict[str, Any]:
     try:
         llm = get_llm().bind_tools(ALL_TOOLS)
         prompt_messages: list[BaseMessage] = [
-            SystemMessage(content=build_system_prompt()),
+            SystemMessage(
+                content=build_system_prompt(AgentUser.from_dict(state.get("user")))
+            ),
             *state["messages"],
         ]
         response = llm.invoke(prompt_messages)
@@ -172,6 +175,8 @@ def tool_node(state: AgentState) -> dict[str, Any]:
     last_message = state["messages"][-1]
     tool_calls = getattr(last_message, "tool_calls", []) or []
     tool_messages: list[ToolMessage] = []
+    # Tools act on behalf of the logged-in user who sent the chat message.
+    acting_user = AgentUser.from_dict(state.get("user"))
 
     for call in tool_calls:
         tool_name = call.get("name", "")
@@ -187,7 +192,8 @@ def tool_node(state: AgentState) -> dict[str, Any]:
             }
         else:
             try:
-                raw_result = target_tool.invoke(tool_args)
+                with agent_user_context(acting_user):
+                    raw_result = target_tool.invoke(tool_args)
                 result = raw_result if isinstance(raw_result, dict) else {"success": True, "data": raw_result}
             except Exception as exc:
                 logger.exception("Tool '%s' raised validation/runtime error", tool_name)

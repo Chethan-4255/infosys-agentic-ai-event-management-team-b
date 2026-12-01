@@ -11,7 +11,7 @@ The repository is structured as a two-tier monorepo separating client-side prese
 ```text
 infosys-agentic-ai-event-management-team-b/
 ├── frontend/                  # Next.js 16 Web Application (App Router, Tailwind v4)
-├── backend/                   # FastAPI, LangGraph, Groq, SQLite, ChromaDB Service
+├── backend/                   # FastAPI, LangGraph, Groq, PostgreSQL, ChromaDB Service
 ├── docs/                      # Centralized Project & Architecture Documentation
 ├── .gitignore                 # Git ignore rules for Node, Python, and local artifacts
 ├── AGENTS.md                  # Development instructions & Next.js agent constraints
@@ -97,46 +97,65 @@ frontend/
 
 ## 4. Backend Service (`backend/`)
 
-The backend is built with **FastAPI**, **LangGraph**, **LangChain Groq**, **SQLite 3**, and **ChromaDB**.
+The backend is built with **FastAPI**, **LangGraph**, **LangChain Groq**, **PostgreSQL** (through SQLAlchemy), and **ChromaDB**.
 
 ```text
 backend/
 ├── agent/                                # LangGraph Agent Implementation
-│   ├── __init__.py                       # Package marker
+│   ├── context.py                        # The logged-in user the agent acts for
 │   ├── graph.py                          # Compiles StateGraph and executes agent turns with MemorySaver
 │   ├── nodes.py                          # Implements agent_node, tool_node, format_output_node, error_node
 │   ├── prompts.py                        # System instructions and structured output formatting prompts
 │   └── state.py                          # Defines AgentState TypedDict and AgentResponse Pydantic model
 │
 ├── api/                                  # HTTP REST Interface
-│   ├── __init__.py                       # Package marker
-│   └── chat.py                           # FastAPI application exposing POST /api/chat and GET /health
+│   ├── chat.py                           # The FastAPI app: mounts routers, POST /api/chat, GET /health
+│   ├── auth.py                           # /api/auth/register, /login, /me
+│   ├── events.py                         # /api/events
+│   ├── venues.py                         # /api/venues and availability
+│   ├── registrations.py                  # Register, cancel, list registrations
+│   ├── users.py                          # /api/users (admin)
+│   ├── deps.py                           # DbSession, CurrentUser, AdminUser dependencies
+│   └── errors.py                         # Maps service errors to HTTP status codes
+│
+├── core/                                 # Configuration & Security
+│   ├── config.py                         # Settings read from .env (database URL, JWT, CORS)
+│   └── security.py                       # bcrypt password hashing and JWT tokens
 │
 ├── database/                             # Relational Data & Storage
-│   ├── __init__.py                       # Package marker
-│   └── db.py                             # SQLite schema creation, connection manager, transactions, seed data
+│   ├── base.py                           # SQLAlchemy declarative base and constraint naming
+│   ├── session.py                        # Engine, get_db dependency, session_scope
+│   ├── types.py                          # UTC datetime column type and time helpers
+│   ├── seed.py                           # Starter venues, events, and admin user
+│   └── migrations/                       # Alembic migration scripts
+│
+├── models/                               # SQLAlchemy ORM models (one file per table group)
+├── schemas/                              # Pydantic request and response models
+├── services/                             # Business rules shared by the API and the agent tools
 │
 ├── observability/                        # Logging & Telemetry
-│   ├── __init__.py                       # Package marker
 │   └── logger.py                         # ContextVar session_id logger, rotating file writer, execution timers
 │
 ├── rag/                                  # Retrieval-Augmented Generation
-│   ├── __init__.py                       # Package marker
 │   └── knowledge.py                      # ChromaDB collection, ONNX embeddings, policy seed data, RAG tool
 │
-├── tests/                                # Automated Test Suite
-│   ├── __init__.py                       # Package marker
-│   └── test_tools.py                     # 11 unit and integration tests (tools, DB, RAG, API routes)
+├── tests/                                # Automated Test Suite (pytest)
+│   ├── conftest.py                       # db_session, client, and patched_session_factory fixtures
+│   ├── factories.py                      # Helpers that build users, venues, events, registrations
+│   └── test_*.py                         # Unit, API, agent, and migration tests
 │
 ├── tools/                                # LangChain Action Tools (@tool)
-│   ├── __init__.py                       # Package marker
 │   ├── event_tools.py                    # search_events, create_event, update_event, cancel_event, details
 │   ├── registration_tools.py             # register_participant, cancel_registration
-│   └── venue_tools.py                    # check_venue_availability
+│   ├── venue_tools.py                    # check_venue_availability
+│   └── serializers.py                    # Date parsing and JSON-ready tool results
 │
 ├── .env.example                          # Environment configuration template
+├── alembic.ini                           # Migration configuration
+├── Dockerfile                            # Backend container image
 ├── README.md                             # Backend-specific architecture and setup guide
-└── pyproject.toml                        # Python dependencies with pinned version ranges
+├── pyproject.toml                        # Python dependencies (managed with uv)
+└── uv.lock                               # Exact pinned versions
 ```
 
 ---
@@ -156,7 +175,7 @@ docs/
 │   └── system-overview.md                # High-level architecture, Mermaid diagrams, and design patterns
 │
 ├── database/
-│   └── database-design.md                # SQLite relational schema, ER diagrams, indexes, locking strategies
+│   └── database-design.md                # PostgreSQL schema, ER diagram, constraints, migrations, seed data
 │
 ├── development/
 │   └── contributing.md                   # Git branching strategy, PR etiquette, and coding conventions

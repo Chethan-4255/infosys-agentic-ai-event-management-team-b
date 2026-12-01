@@ -20,7 +20,7 @@ sequenceDiagram
     participant LG as LangGraph Workflow
     participant Groq as Groq Cloud (LLM)
     participant Tools as Action Tools
-    participant DB as SQLite Database
+    participant DB as PostgreSQL Database
     participant RAG as ChromaDB Vector Store
 
     User->>FE: Enter natural-language request (e.g., "Book Innovation Hub")
@@ -141,7 +141,7 @@ graph TD
     end
 
     subgraph Infrastructure_Layer [Infrastructure & Persistence Layer]
-        SQLite_DB["SQLite Engine & Transactions (database/db.py)"]
+        App_DB["PostgreSQL via SQLAlchemy services (services/, database/session.py)"]
         Chroma_DB["ChromaDB Vector Store (local ONNX embeddings)"]
         Logger["Structured Logger & ContextVar (observability/logger.py)"]
     end
@@ -153,7 +153,7 @@ graph TD
     %% API dependencies
     FastAPI_App --> Exception_Handlers
     FastAPI_App --> LangGraph_Engine
-    FastAPI_App --> SQLite_DB
+    FastAPI_App --> App_DB
     FastAPI_App --> Logger
 
     %% Agent dependencies
@@ -166,9 +166,9 @@ graph TD
     Agent_Nodes --> Logger
 
     %% Tools dependencies
-    Event_Tools --> SQLite_DB
-    Venue_Tools --> SQLite_DB
-    Reg_Tools --> SQLite_DB
+    Event_Tools --> App_DB
+    Venue_Tools --> App_DB
+    Reg_Tools --> App_DB
     RAG_Tools --> Chroma_DB
     Event_Tools --> Logger
     Venue_Tools --> Logger
@@ -180,11 +180,11 @@ graph TD
 
 ## 4. Key Architectural Patterns
 
-### 1. Atomic Concurrency Control (`BEGIN IMMEDIATE`)
-In high-concurrency event booking scenarios, race conditions can lead to double booking the same venue or overselling event seats. The backend database layer uses SQLite's `BEGIN IMMEDIATE` transaction mode during state mutations (`create_event`, `update_event`, `register_participant`). This acquires an immediate reserved lock on the SQLite file, serializing conflicting write operations and guaranteeing strict ACID isolation.
+### 1. Concurrency Control with Row Locks
+In high-concurrency event booking scenarios, race conditions can lead to double booking the same venue or overselling event seats. The service layer locks the venue row while an event booking is checked and written, and locks the event row while seats are counted for a registration (`SELECT ... FOR UPDATE`). Two conflicting requests are therefore handled one after the other. A partial unique index also stops a user from holding two confirmed registrations for one event.
 
 ### 2. Conversational Session Keying (`MemorySaver`)
-LangGraph's `MemorySaver` checkpointer is configured with `thread_id = session_id`. This allows users to conduct natural multi-turn conversations (e.g., Turn 1: "Check venues for next Friday", Turn 2: "Book the second one for 50 people") without passing full message histories from the frontend client.
+LangGraph's `MemorySaver` checkpointer is configured with a `thread_id` built from the user id and the `session_id`. This allows users to conduct natural multi-turn conversations (e.g., Turn 1: "Check venues for next Friday", Turn 2: "Book the second one for 50 people") without passing full message histories from the frontend client.
 
 ### 3. Fully Offline RAG Embeddings
 Rather than relying on third-party cloud embedding APIs (which introduce latency, rate limits, and API cost), the RAG pipeline uses ChromaDB's bundled ONNX runtime with `all-MiniLM-L6-v2`. This generates 384-dimensional dense vectors locally on CPU, ensuring the knowledge retrieval system works completely offline without additional credentials.

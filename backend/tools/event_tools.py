@@ -11,6 +11,7 @@ from typing import Any, Literal
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field, ValidationError
 
+from agent.context import get_agent_user, require_agent_admin
 from database.session import session_scope
 from observability.logger import get_logger, log_execution
 from schemas.event import EventCreate, EventUpdate
@@ -157,7 +158,10 @@ def create_event(
     category: str = "general",
     organizer: str = "Event Team",
 ) -> dict[str, Any]:
-    """Create a new event after validating venue availability, capacity, and time bounds."""
+    """Create a new event after validating venue availability, capacity, and time bounds.
+
+    Only an admin can create events.
+    """
     with log_execution(
         logger,
         "tool.create_event",
@@ -167,6 +171,7 @@ def create_event(
         end_time=end_time,
     ):
         try:
+            admin = require_agent_admin()
             data = EventCreate(
                 title=title,
                 venue_id=venue_id,
@@ -178,7 +183,7 @@ def create_event(
                 organizer=organizer,
             )
             with session_scope() as session:
-                event = event_service.create_event(session, data)
+                event = event_service.create_event(session, data, created_by=admin.id)
                 created = event_to_dict(event)
             return {"success": True, "data": {"event": created}}
         except EXPECTED_ERRORS as exc:
@@ -200,9 +205,13 @@ def update_event(
     category: str | None = None,
     organizer: str | None = None,
 ) -> dict[str, Any]:
-    """Update an existing scheduled event while preserving venue and capacity constraints."""
+    """Update an existing scheduled event while preserving venue and capacity constraints.
+
+    Only an admin can update events.
+    """
     with log_execution(logger, "tool.update_event", event_id=event_id):
         try:
+            require_agent_admin()
             changes: dict[str, Any] = {
                 "title": title,
                 "description": description,
@@ -227,9 +236,13 @@ def update_event(
 
 @tool(args_schema=CancelEventInput)
 def cancel_event(event_id: int, reason: str | None = None) -> dict[str, Any]:
-    """Cancel an event and automatically cancel all active registrations for it."""
+    """Cancel an event and automatically cancel all active registrations for it.
+
+    Only an admin can cancel events.
+    """
     with log_execution(logger, "tool.cancel_event", event_id=event_id):
         try:
+            require_agent_admin()
             with session_scope() as session:
                 cancelled = event_service.cancel_event(session, event_id, reason)
             return {
@@ -252,7 +265,10 @@ def cancel_event(event_id: int, reason: str | None = None) -> dict[str, Any]:
 
 @tool(args_schema=GetEventDetailsInput)
 def get_event_details(event_id: int) -> dict[str, Any]:
-    """Retrieve full metadata, venue information, capacity counts, and participant list for an event."""
+    """Retrieve full metadata, venue information, and seat counts for an event.
+
+    The participant list (names and emails) is included only when an admin asks.
+    """
     with log_execution(logger, "tool.get_event_details", event_id=event_id):
         try:
             with session_scope() as session:
@@ -262,13 +278,16 @@ def get_event_details(event_id: int) -> dict[str, Any]:
                 details["venue_capacity"] = venue["capacity"]
                 details["venue_amenities"] = venue["amenities"]
                 details["venue_hourly_rate"] = venue["hourly_rate"]
-                participants = [
-                    registration_to_dict(registration)
-                    for registration in registration_service.list_event_registrations(
-                        session, event_id
-                    )
-                ]
-            return {"success": True, "data": {"event": details, "participants": participants}}
+                data: dict[str, Any] = {"event": details}
+                user = get_agent_user()
+                if user is not None and user.is_admin:
+                    data["participants"] = [
+                        registration_to_dict(registration)
+                        for registration in registration_service.list_event_registrations(
+                            session, event_id
+                        )
+                    ]
+            return {"success": True, "data": data}
         except EXPECTED_ERRORS as exc:
             return error_result(exc)
         except Exception as exc:

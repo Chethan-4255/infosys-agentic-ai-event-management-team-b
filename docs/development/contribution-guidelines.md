@@ -21,7 +21,7 @@ infosys-agentic-ai-event-management-team-b/
 │   ├── api/                  # FastAPI routers, request/response models, middleware
 │   │   ├── __init__.py
 │   │   └── chat.py           # POST /api/chat, GET /health, lifespan event handlers
-│   ├── database/             # SQLite connection pooling, table schemas, seed fixtures
+│   ├── database/             # SQLAlchemy session, Alembic migrations, seed script
 │   │   └── db.py             # Schema creation, transactions, conflict query helpers
 │   ├── documents/            # Raw policy markdown files for RAG ingestion
 │   ├── observability/        # Structured logging, timing utilities, ContextVar session tracing
@@ -29,7 +29,7 @@ infosys-agentic-ai-event-management-team-b/
 │   ├── rag/                  # ChromaDB vector store initialization and semantic retrieval
 │   │   └── knowledge.py      # Chroma client, ONNX MiniLM embedding function, search_event_knowledge tool
 │   ├── tests/                # Pytest suites covering tools, DB constraints, RAG, and API
-│   │   └── test_tools.py     # 11 unit & integration test functions
+│   │   └── test_*.py         # Unit, API, agent, and migration tests
 │   ├── tools/                # LangChain @tool functions callable by LLM agent
 │   │   ├── event_tools.py    # search_events, create_event, update_event, cancel_event, get_event_details
 │   │   ├── registration_tools.py # register_participant, cancel_registration
@@ -61,13 +61,13 @@ infosys-agentic-ai-event-management-team-b/
 └── docs/                     # Architectural, database, API, and development docs
     ├── api/                  # API specification and contract docs
     ├── architecture/         # High-level architecture and agent flow diagrams
-    ├── database/             # SQLite schema and entity relationship diagrams
+    ├── database/             # PostgreSQL schema and entity relationship diagram
     └── development/          # setup-guide.md, git-workflow.md, contribution-guidelines.md
 ```
 
 ### Where Should Your New File Go?
 - **Adding a new agent tool?** Place the tool function in `backend/tools/<module>_tools.py` and register it in `backend/agent/nodes.py`.
-- **Adding a new database table or query?** Add the table definition or query helper in `backend/database/db.py`.
+- **Adding a new database table?** Add a model in `backend/models/`, then create a migration with `uv run alembic revision --autogenerate -m "..."`. Put queries and rules in `backend/services/`.
 - **Adding a new policy document for RAG?** Add the text to `DEFAULT_KNOWLEDGE_DOCUMENTS` in `backend/rag/knowledge.py` or place a markdown file in `backend/documents/`.
 - **Adding a new UI component?** Place it inside `frontend/src/components/<category>/<ComponentName>.tsx`.
 - **Adding a new route?** Place it inside `frontend/src/app/(main)/<route-name>/page.tsx`.
@@ -99,8 +99,8 @@ infosys-agentic-ai-event-management-team-b/
    - Use `pydantic.BaseModel` with explicit `Field(..., description=...)` annotations for request payloads and tool input schemas.
    - Do not use deprecated Pydantic v1 methods (e.g., use `.model_dump()` instead of `.dict()`).
 5. **Database Transaction Safety**:
-   - Never write raw unparameterized SQL (always use `?` placeholders to prevent SQL injection).
-   - Use the `with get_db_connection(immediate=True) as conn:` context manager for write operations to handle concurrency safely with SQLite's `BEGIN IMMEDIATE`.
+   - Use the SQLAlchemy ORM (`select(...)`, `session.add(...)`). Never build SQL by joining strings.
+   - In endpoints take a session from the `DbSession` dependency; in tools and scripts use `with session_scope() as session:`. Put rules that span several rows in a service function.
 6. **Observability**:
    - Use the application logger: `logger = get_logger(__name__)`.
    - Never use bare `print()` statements in backend code.
@@ -147,7 +147,7 @@ Because 6 team members work on different modules simultaneously, certain files a
 
 | File Path | Responsible Subsystems | Why It Is Shared | Coordination Rule |
 | :--- | :--- | :--- | :--- |
-| `backend/database/db.py` | Database, Backend, Tools, Auth | Defines database schema, migrations, connection manager, seed data, and conflict helpers. | **Notify Database Lead**. Schema changes must be backward-compatible with existing seed data and test suites. |
+| `backend/models/` and `backend/database/migrations/` | Database, Backend, Tools, Auth | Define the database schema and how it changes. | **Notify Database Lead**. Every model change needs a migration in the same pull request. |
 | `backend/agent/nodes.py` | Agentic AI, Tools, RAG | Contains `ALL_TOOLS` list, `TOOLS_BY_NAME`, intent classifier, and LLM reasoning node. | **Notify Agent Lead**. When adding a new tool, only append your tool to `ALL_TOOLS`. Do not modify other tool bindings or prompts without discussion. |
 | `backend/api/chat.py` | Backend, Agent, Observability, Auth | FastAPI application entry point, route definitions (`/api/chat`, `/health`), and lifespan handlers. | **Notify Backend Lead**. Any middleware (CORS, Auth) or route changes must preserve existing request/response contracts. |
 | `frontend/src/components/layout/Navbar.tsx` | Frontend, Auth | Displays portal branding, notifications, user profile, and logout actions. | Coordinate with Auth team when replacing static "Intern User" with dynamic session state. |
@@ -163,16 +163,16 @@ A PR will **not** be merged without passing tests.
 1. **Run existing tests**:
    ```bash
    cd backend
-   pytest -v
+   uv run pytest
    ```
-   All 11 tests in `tests/test_tools.py` must pass.
+   All tests must pass.
 2. **Adding tests for new tools or logic**:
    - Every new LangChain tool must have accompanying tests in `backend/tests/` covering:
      - **Happy path**: Standard valid input producing expected output.
      - **Constraint violation**: E.g., time overlap, capacity exceeded, duplicate participant registration.
      - **Input validation failure**: Invalid datetime formats, negative capacity, blank fields.
 3. **Database isolation in tests**:
-   - Always use the `isolated_db` Pytest fixture (or a temporary SQLite file) so your tests do not mutate `data/events.db`.
+   - Use the `db_session` and `client` fixtures from `tests/conftest.py`. Each test gets a fresh in-memory database, so tests never touch your real data.
 
 ### Frontend Verification
 1. **Linter Check**:
@@ -214,11 +214,11 @@ High-quality documentation is a first-class deliverable for this project.
 
 Before clicking **"Create Pull Request"**, verify every item on this checklist:
 
-- [ ] **Tests Pass**: `cd backend && pytest -v` passes with zero failures.
+- [ ] **Tests Pass**: `cd backend && uv run pytest` passes with zero failures.
 - [ ] **Linter Passes**: `cd frontend && npm run lint` passes with zero errors.
 - [ ] **Build Succeeds**: `cd frontend && npm run build` completes without errors.
 - [ ] **No Secrets Committed**: Verified with `git status` that `.env`, API keys, or private tokens are not staged.
-- [ ] **No Artifacts Committed**: Verified that `data/events.db`, `data/chroma_db/`, `logs/*.log`, or `node_modules/` are not staged.
+- [ ] **No Artifacts Committed**: Verified that `data/chroma_db/`, `logs/*.log`, or `node_modules/` are not staged.
 - [ ] **Conventional Commit Messages**: All commits follow `type(scope): description`.
 - [ ] **Branch Synced**: Branch has been rebased onto latest `origin/main` (`git fetch origin && git rebase origin/main`).
 - [ ] **Documentation Updated**: Relevant markdown files in `docs/` and docstrings have been updated.

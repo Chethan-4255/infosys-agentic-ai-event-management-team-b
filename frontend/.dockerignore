@@ -1,0 +1,8 @@
+# Dependencies and build output are created inside the image.
+node_modules/
+.next/
+out/
+.env
+.env.*
+npm-debug.log*
+*.tsbuildinfo

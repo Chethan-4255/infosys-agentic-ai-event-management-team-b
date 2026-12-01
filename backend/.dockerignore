@@ -1,0 +1,12 @@
+# Keep local environments, secrets, and generated files out of the image.
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.env
+.env.*
+!.env.example
+data/
+logs/
+tests/

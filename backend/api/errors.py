@@ -9,12 +9,19 @@ from __future__ import annotations
 from fastapi import Request, status
 from fastapi.responses import JSONResponse
 
-from services.exceptions import ConflictError, InvalidInputError, NotFoundError, ServiceError
+from services.exceptions import (
+    ConflictError,
+    InvalidInputError,
+    NotFoundError,
+    PermissionDeniedError,
+    ServiceError,
+)
 
 STATUS_CODES: dict[type[ServiceError], int] = {
     NotFoundError: status.HTTP_404_NOT_FOUND,
     ConflictError: status.HTTP_409_CONFLICT,
     InvalidInputError: status.HTTP_400_BAD_REQUEST,
+    PermissionDeniedError: status.HTTP_403_FORBIDDEN,
 }
 
 

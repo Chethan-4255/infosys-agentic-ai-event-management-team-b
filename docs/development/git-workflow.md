@@ -30,7 +30,7 @@ All team members must follow structured branch prefixes aligned with their assig
 | **Backend Core** | `feature/backend-<topic>` | `feature/backend-cors-and-health` | FastAPI endpoints, middleware, routing |
 | **Agentic AI** | `feature/agentic-<topic>` | `feature/agentic-intent-classification` | LangGraph nodes, prompts, state management |
 | **RAG** | `feature/rag-<topic>` | `feature/rag-hybrid-retrieval` | ChromaDB vector store, document chunking |
-| **Database** | `feature/database-<topic>` | `feature/database-seed-expansion` | SQLite schema, migrations, connection pooling |
+| **Database** | `feature/database-<topic>` | `feature/database-seed-expansion` | Database models, Alembic migrations, seed data |
 | **Authentication** | `feature/auth-<topic>` | `feature/auth-jwt-middleware` | User registration, login flow, token verification |
 | **Bugfixes (All)** | `fix/<subsystem>-<topic>` | `fix/db-transaction-lock` | Urgent bugfixes addressing regressions |
 | **Documentation** | `docs/<topic>` | `docs/api-documentation` | Markdown files in `docs/` or root documentation |
@@ -94,7 +94,7 @@ type(scope): description
 
 ### Allowed Types
 - `feat`: A new user-facing or agent capability (e.g., adding a new LangGraph node or UI component).
-- `fix`: A bug fix (e.g., fixing a SQLite locking bug or input validation error).
+- `fix`: A bug fix (e.g., fixing a booking conflict bug or input validation error).
 - `test`: Adding or correcting tests (e.g., Pytest cases in `backend/tests/`).
 - `docs`: Documentation-only changes (e.g., markdown files in `docs/`).
 - `refactor`: Code change that neither fixes a bug nor adds a feature.
@@ -116,7 +116,7 @@ Scopes must accurately reflect the affected monorepo subsystem:
 ### Examples of Good Commit Messages
 ```bash
 git commit -m "feat(tools): add conflict checking for venue reservations"
-git commit -m "fix(db): enforce foreign keys PRAGMA on sqlite connection"
+git commit -m "fix(db): add missing index on registrations user_id"
 git commit -m "test(agent): add test coverage for fallback intent classifier"
 git commit -m "docs(development): create comprehensive setup and git guides"
 git commit -m "feat(frontend): implement venue listing cards with capacity badges"
@@ -179,7 +179,7 @@ Brief description of changes introduced by this pull request.
 - [ ] Backend Core
 - [ ] Agentic AI (LangGraph)
 - [ ] RAG (ChromaDB)
-- [ ] Database (SQLite)
+- [ ] Database (PostgreSQL)
 - [ ] Authentication
 
 ## Changes Made
@@ -187,7 +187,7 @@ Brief description of changes introduced by this pull request.
 - Updated ...
 
 ## Testing Done
-- [ ] Ran `pytest -v` in `backend/` (All tests pass)
+- [ ] Ran `uv run pytest` in `backend/` (All tests pass)
 - [ ] Ran `npm run lint` in `frontend/` (No lint errors)
 - [ ] Verified manually via Swagger / browser
 
@@ -283,7 +283,7 @@ Merge conflicts occur when two team members edit overlapping lines in the same f
    - Never commit `.env` files. Keep your `GROQ_API_KEY` strictly inside `backend/.env`.
    - If you accidentally commit a secret, notify the team immediately and revoke the key on Groq Cloud Console.
 4. **NEVER commit runtime or binary artifacts**:
-   - Never commit `backend/data/*.db` (SQLite database).
+   - Never commit database files such as `backend/data/*.db`.
    - Never commit `backend/data/chroma_db/` (Chroma vector files).
    - Never commit `backend/logs/*.log`.
    - Never commit `frontend/node_modules/` or `frontend/.next/`.

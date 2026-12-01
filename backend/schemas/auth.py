@@ -12,6 +12,24 @@ MIN_PASSWORD_LENGTH = 8
 SPECIAL_CHARACTERS = "!@#$%^&*()-_=+[]{};:'\",.<>/?\\|`~"
 
 
+def validate_password_strength(value: str) -> str:
+    """Return the password if it meets the password policy, otherwise raise ValueError.
+
+    Shared by self-registration and by admins creating accounts.
+    """
+    if len(value) < MIN_PASSWORD_LENGTH:
+        raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
+    if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
+        raise ValueError(f"Password must be at most {MAX_PASSWORD_BYTES} bytes long.")
+    if not any(char.isupper() for char in value):
+        raise ValueError("Password must contain at least one uppercase letter.")
+    if not any(char.isdigit() for char in value):
+        raise ValueError("Password must contain at least one digit.")
+    if not any(char in SPECIAL_CHARACTERS for char in value):
+        raise ValueError("Password must contain at least one special character.")
+    return value
+
+
 class UserRegister(BaseModel):
     """Body of POST /api/auth/register. New accounts always get the USER role."""
 
@@ -36,17 +54,7 @@ class UserRegister(BaseModel):
     @field_validator("password")
     @classmethod
     def password_must_be_strong(cls, value: str) -> str:
-        if len(value) < MIN_PASSWORD_LENGTH:
-            raise ValueError(f"Password must be at least {MIN_PASSWORD_LENGTH} characters long.")
-        if len(value.encode("utf-8")) > MAX_PASSWORD_BYTES:
-            raise ValueError(f"Password must be at most {MAX_PASSWORD_BYTES} bytes long.")
-        if not any(char.isupper() for char in value):
-            raise ValueError("Password must contain at least one uppercase letter.")
-        if not any(char.isdigit() for char in value):
-            raise ValueError("Password must contain at least one digit.")
-        if not any(char in SPECIAL_CHARACTERS for char in value):
-            raise ValueError("Password must contain at least one special character.")
-        return value
+        return validate_password_strength(value)
 
 
 class UserLogin(BaseModel):
