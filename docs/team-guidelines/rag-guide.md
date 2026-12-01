@@ -33,22 +33,22 @@ As the RAG developer, your primary domain covers `backend/rag/` and the knowledg
 
 ```text
 backend/
-â”œâ”€â”€ rag/                                   # [PRIMARY OWNERSHIP]
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â””â”€â”€ knowledge.py                       # Vector store connection, embeddings, seeding, search tool
-â”œâ”€â”€ documents/                             # [PRIMARY OWNERSHIP - FUTURE]
-â”‚   â”œâ”€â”€ venue_booking_policy.md
-â”‚   â”œâ”€â”€ cancellation_and_refunds.md
-â”‚   â”œâ”€â”€ catering_and_av_guidelines.md
-â”‚   â””â”€â”€ accessibility_and_safety_faq.md
-â”œâ”€â”€ agent/                                 # [CONSUMES RAG TOOL]
-â”‚   â””â”€â”€ nodes.py                           # Imports search_event_knowledge
-â”œâ”€â”€ api/                                   # [STARTUP LIFESPAN]
-â”‚   â””â”€â”€ chat.py                            # Calls initialize_knowledge_base() during app startup
-â”œâ”€â”€ data/                                  # [GENERATED RUNTIME DATA]
-â”‚   â””â”€â”€ chroma_db/                         # ChromaDB SQLite + Parquet/HNSW index files
-â””â”€â”€ tests/
-    â””â”€â”€ test_tools.py                      # Contains test_rag_knowledge_base_roundtrip
+├── rag/                                   # [PRIMARY OWNERSHIP]
+│   ├── __init__.py
+│   └── knowledge.py                       # Vector store connection, embeddings, seeding, search tool
+├── documents/                             # [PRIMARY OWNERSHIP - FUTURE]
+│   ├── venue_booking_policy.md
+│   ├── cancellation_and_refunds.md
+│   ├── catering_and_av_guidelines.md
+│   └── accessibility_and_safety_faq.md
+├── agent/                                 # [CONSUMES RAG TOOL]
+│   └── nodes.py                           # Imports search_event_knowledge
+├── api/                                   # [STARTUP LIFESPAN]
+│   └── chat.py                            # Calls initialize_knowledge_base() during app startup
+├── data/                                  # [GENERATED RUNTIME DATA]
+│   └── chroma_db/                         # ChromaDB SQLite + Parquet/HNSW index files
+└── tests/
+    └── test_tools.py                      # Contains test_rag_knowledge_base_roundtrip
 ```
 
 ---

@@ -47,23 +47,23 @@ As the Agentic AI developer, you have full ownership of `backend/agent/` and `ba
 
 ```text
 backend/
-â”œâ”€â”€ agent/                                 # [PRIMARY OWNERSHIP] LangGraph Core
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â”œâ”€â”€ graph.py                           # StateGraph assembly, routing edges, run_agent_turn()
-â”‚   â”œâ”€â”€ nodes.py                           # agent_node, tool_node, format_output_node, error_handler_node
-â”‚   â”œâ”€â”€ prompts.py                         # SYSTEM_PROMPT and STRUCTURED_OUTPUT_PROMPT
-â”‚   â””â”€â”€ state.py                           # AgentState (TypedDict) and AgentResponse (Pydantic)
-â”œâ”€â”€ tools/                                 # [PRIMARY OWNERSHIP] LangChain Tool Definitions
-â”‚   â”œâ”€â”€ __init__.py
-â”‚   â”œâ”€â”€ event_tools.py                     # search, create, update, cancel, get_event_details
-â”‚   â”œâ”€â”€ registration_tools.py              # register_participant, cancel_registration
-â”‚   â””â”€â”€ venue_tools.py                     # check_venue_availability
-â”œâ”€â”€ rag/                                   # [COLLABORATION WITH RAG DEV]
-â”‚   â””â”€â”€ knowledge.py                       # search_event_knowledge tool implementation
-â”œâ”€â”€ database/                              # [CONSUMED BY TOOLS]
-â”‚   â””â”€â”€ db.py                              # get_db_connection() and conflict helpers
-â”œâ”€â”€ api/                                   # [CONSUMER]
-â”‚   â””â”€â”€ chat.py                            # Exposes POST /api/chat which calls run_agent_turn()
+├── agent/                                 # [PRIMARY OWNERSHIP] LangGraph Core
+│   ├── __init__.py
+│   ├── graph.py                           # StateGraph assembly, routing edges, run_agent_turn()
+│   ├── nodes.py                           # agent_node, tool_node, format_output_node, error_handler_node
+│   ├── prompts.py                         # SYSTEM_PROMPT and STRUCTURED_OUTPUT_PROMPT
+│   └── state.py                           # AgentState (TypedDict) and AgentResponse (Pydantic)
+├── tools/                                 # [PRIMARY OWNERSHIP] LangChain Tool Definitions
+│   ├── __init__.py
+│   ├── event_tools.py                     # search, create, update, cancel, get_event_details
+│   ├── registration_tools.py              # register_participant, cancel_registration
+│   └── venue_tools.py                     # check_venue_availability
+├── rag/                                   # [COLLABORATION WITH RAG DEV]
+│   └── knowledge.py                       # search_event_knowledge tool implementation
+├── database/                              # [CONSUMED BY TOOLS]
+│   └── db.py                              # get_db_connection() and conflict helpers
+├── api/                                   # [CONSUMER]
+│   └── chat.py                            # Exposes POST /api/chat which calls run_agent_turn()
 ```
 
 ---

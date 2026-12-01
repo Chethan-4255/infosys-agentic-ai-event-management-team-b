@@ -30,45 +30,45 @@ As the Frontend developer, your primary domain is the `frontend/` directory. You
 
 ```text
 frontend/
-â”œâ”€â”€ public/                                # Static assets served from root
-â”‚   â”œâ”€â”€ file.svg
-â”‚   â”œâ”€â”€ globe.svg
-â”‚   â”œâ”€â”€ next.svg
-â”‚   â”œâ”€â”€ vercel.svg
-â”‚   â””â”€â”€ window.svg
-â”œâ”€â”€ src/
-â”‚   â”œâ”€â”€ app/                               # Next.js 16 App Router hierarchy
-â”‚   â”‚   â”œâ”€â”€ (auth)/                        # Authentication route group (no sidebar layout)
-â”‚   â”‚   â”‚   â”œâ”€â”€ login/page.tsx             # [STUB] User login form
-â”‚   â”‚   â”‚   â””â”€â”€ register/page.tsx          # [STUB] User registration form
-â”‚   â”‚   â”œâ”€â”€ (main)/                        # Portal route group (wrapped with MainLayout)
-â”‚   â”‚   â”‚   â”œâ”€â”€ layout.tsx                 # [IMPLEMENTED] Client layout rendering Navbar + Sidebar + children
-â”‚   â”‚   â”‚   â”œâ”€â”€ dashboard/page.tsx         # [STUB] Metrics, upcoming events, quick shortcuts
-â”‚   â”‚   â”‚   â”œâ”€â”€ events/                    # Events catalog
-â”‚   â”‚   â”‚   â”‚   â”œâ”€â”€ page.tsx               # [STUB] Searchable/filterable events grid
-â”‚   â”‚   â”‚   â”‚   â””â”€â”€ [id]/page.tsx          # [STUB] Event detail, schedule, registration modal
-â”‚   â”‚   â”‚   â”œâ”€â”€ venues/page.tsx            # [STUB] Venue directory & real-time availability cards
-â”‚   â”‚   â”‚   â”œâ”€â”€ registrations/page.tsx     # [STUB] User's confirmed tickets and cancellation actions
-â”‚   â”‚   â”‚   â”œâ”€â”€ ai-assistant/page.tsx      # [STUB] Conversational AI chat with tool log drawer
-â”‚   â”‚   â”‚   â””â”€â”€ admin/
-â”‚   â”‚   â”‚       â”œâ”€â”€ users/page.tsx         # [STUB] User management table & role assignment
-â”‚   â”‚   â”‚       â””â”€â”€ agent-activity/page.tsx# [STUB] Agent execution traces & token metrics
-â”‚   â”‚   â”œâ”€â”€ globals.css                    # Tailwind CSS v4 entry point (@import "tailwindcss";)
-â”‚   â”‚   â”œâ”€â”€ layout.tsx                     # Root HTML document wrapper with font definitions
-â”‚   â”‚   â””â”€â”€ page.tsx                       # Root redirect (redirects to /dashboard)
-â”‚   â””â”€â”€ components/                        # Reusable React components
-â”‚       â”œâ”€â”€ layout/
-â”‚       â”‚   â”œâ”€â”€ Navbar.tsx                 # [IMPLEMENTED] Top navigation bar with branding & profile
-â”‚       â”‚   â””â”€â”€ Sidebar.tsx                # [IMPLEMENTED] Collapsible navigation sidebar with routes
-â”‚       â”œâ”€â”€ events/                        # [PLANNED] EventCard, EventFilters, EventFormModal
-â”‚       â”œâ”€â”€ venues/                        # [PLANNED] VenueCard, VenueAvailabilityPicker
-â”‚       â”œâ”€â”€ registrations/                 # [PLANNED] TicketBadge, RegistrationCard
-â”‚       â”œâ”€â”€ chat/                          # [PLANNED] ChatWindow, MessageBubble, TraceAccordion
-â”‚       â””â”€â”€ ui/                            # [PLANNED] Button, Input, Modal, Table, Badge, Skeleton
-â”œâ”€â”€ next.config.ts                         # Next.js configuration
-â”œâ”€â”€ package.json                           # Dependencies and build scripts
-â”œâ”€â”€ postcss.config.mjs                     # PostCSS config (Tailwind v4 integration)
-â””â”€â”€ tsconfig.json                          # TypeScript configuration
+├── public/                                # Static assets served from root
+│   ├── file.svg
+│   ├── globe.svg
+│   ├── next.svg
+│   ├── vercel.svg
+│   └── window.svg
+├── src/
+│   ├── app/                               # Next.js 16 App Router hierarchy
+│   │   ├── (auth)/                        # Authentication route group (no sidebar layout)
+│   │   │   ├── login/page.tsx             # [STUB] User login form
+│   │   │   └── register/page.tsx          # [STUB] User registration form
+│   │   ├── (main)/                        # Portal route group (wrapped with MainLayout)
+│   │   │   ├── layout.tsx                 # [IMPLEMENTED] Client layout rendering Navbar + Sidebar + children
+│   │   │   ├── dashboard/page.tsx         # [STUB] Metrics, upcoming events, quick shortcuts
+│   │   │   ├── events/                    # Events catalog
+│   │   │   │   ├── page.tsx               # [STUB] Searchable/filterable events grid
+│   │   │   │   └── [id]/page.tsx          # [STUB] Event detail, schedule, registration modal
+│   │   │   ├── venues/page.tsx            # [STUB] Venue directory & real-time availability cards
+│   │   │   ├── registrations/page.tsx     # [STUB] User's confirmed tickets and cancellation actions
+│   │   │   ├── ai-assistant/page.tsx      # [STUB] Conversational AI chat with tool log drawer
+│   │   │   └── admin/
+│   │   │       ├── users/page.tsx         # [STUB] User management table & role assignment
+│   │   │       └── agent-activity/page.tsx# [STUB] Agent execution traces & token metrics
+│   │   ├── globals.css                    # Tailwind CSS v4 entry point (@import "tailwindcss";)
+│   │   ├── layout.tsx                     # Root HTML document wrapper with font definitions
+│   │   └── page.tsx                       # Root redirect (redirects to /dashboard)
+│   └── components/                        # Reusable React components
+│       ├── layout/
+│       │   ├── Navbar.tsx                 # [IMPLEMENTED] Top navigation bar with branding & profile
+│       │   └── Sidebar.tsx                # [IMPLEMENTED] Collapsible navigation sidebar with routes
+│       ├── events/                        # [PLANNED] EventCard, EventFilters, EventFormModal
+│       ├── venues/                        # [PLANNED] VenueCard, VenueAvailabilityPicker
+│       ├── registrations/                 # [PLANNED] TicketBadge, RegistrationCard
+│       ├── chat/                          # [PLANNED] ChatWindow, MessageBubble, TraceAccordion
+│       └── ui/                            # [PLANNED] Button, Input, Modal, Table, Badge, Skeleton
+├── next.config.ts                         # Next.js configuration
+├── package.json                           # Dependencies and build scripts
+├── postcss.config.mjs                     # PostCSS config (Tailwind v4 integration)
+└── tsconfig.json                          # TypeScript configuration
 ```
 
 ---
