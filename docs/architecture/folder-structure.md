@@ -136,7 +136,7 @@ backend/
 │
 ├── .env.example                          # Environment configuration template
 ├── README.md                             # Backend-specific architecture and setup guide
-└── requirements.txt                      # Python dependencies with pinned version ranges
+└── pyproject.toml                        # Python dependencies with pinned version ranges
 ```
 
 ---

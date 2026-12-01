@@ -56,7 +56,7 @@ backend/
 â”œâ”€â”€ security/                              # [NEW - PRIMARY OWNERSHIP]
 â”‚   â”œâ”€â”€ __init__.py
 â”‚   â””â”€â”€ hashing.py                         # Bcrypt hashing and JWT encoding/decoding utilities
-â”œâ”€â”€ requirements.txt                       # Adding python-jose and passlib[bcrypt]
+â”œâ”€â”€ pyproject.toml                         # Adding python-jose and passlib[bcrypt]
 
 frontend/
 â”œâ”€â”€ src/
@@ -91,14 +91,14 @@ Activate backend virtual environment:
 cd d:\Projects\infosys-agentic-ai-event-management-team-b\backend
 .venv\Scripts\Activate.ps1
 ```
-Add security packages to `requirements.txt`:
+Add security packages to the `dependencies` list in `pyproject.toml`:
 ```text
 python-jose[cryptography]>=3.3.0,<4.0.0
 passlib[bcrypt]>=1.7.4,<2.0.0
 ```
 Install them:
 ```powershell
-pip install -r requirements.txt
+uv sync
 ```
 
 ### 2. Configure Backend Authentication Environment
@@ -309,7 +309,7 @@ pytest -v tests/test_auth.py
 
 ## I. Authentication Completion Checklist
 
-- [ ] Add `python-jose[cryptography]` and `passlib[bcrypt]` to `requirements.txt`.
+- [ ] Add `python-jose[cryptography]` and `passlib[bcrypt]` to `pyproject.toml`.
 - [ ] Implement `users` table DDL and query helpers in `backend/database/db.py`.
 - [ ] Create `backend/security/hashing.py` with bcrypt hashing and JWT token generator.
 - [ ] Implement `backend/api/auth.py` router with register, login, and me endpoints.

@@ -35,7 +35,7 @@ infosys-agentic-ai-event-management-team-b/
 │   │   ├── registration_tools.py # register_participant, cancel_registration
 │   │   └── venue_tools.py    # check_venue_availability
 │   ├── .env.example          # Template environment file
-│   └── requirements.txt      # Backend Python dependencies
+│   └── pyproject.toml        # Backend Python dependencies
 ├── frontend/
 │   ├── public/               # Static icons, SVG assets, public images
 │   ├── src/

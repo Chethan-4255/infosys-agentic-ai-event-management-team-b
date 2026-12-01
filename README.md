@@ -266,7 +266,7 @@ infosys-agentic-ai-event-management-team-b/
 │   │   └── venue_tools.py             # Venue availability checker
 │   ├── .env.example                   # Backend environment template
 │   ├── README.md                      # Backend-specific documentation
-│   └── requirements.txt               # Backend Python dependencies
+│   └── pyproject.toml                 # Backend Python dependencies
 │
 └── docs/                              # Project Documentation
     ├── api/
@@ -306,6 +306,7 @@ Before installing and running the system, verify your machine meets these requir
 - **npm**: `v9.0.0` or higher
 - **Python**: `v3.10` or higher (`3.10`, `3.11`, or `3.12`)
 - **pip**: Latest version (`python -m pip install --upgrade pip`)
+- **uv**: Python package manager used by the backend (`pip install uv`)
 - **Git**: Modern Git client
 - **Groq API Key**: A valid API key from [Groq Console](https://console.groq.com/) for LLM inference
 
@@ -367,8 +368,10 @@ source .venv/bin/activate
 
 ### 3. Install Dependencies
 ```bash
-pip install -r requirements.txt
+pip install uv
+uv sync
 ```
+`uv sync` installs the exact versions pinned in `uv.lock`. To add a package, run `uv add <package>` and commit both `pyproject.toml` and `uv.lock`.
 
 ### 4. Configure Environment Variables
 ```bash

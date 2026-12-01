@@ -1,0 +1,30 @@
+[project]
+name = "event-management-backend"
+version = "0.1.0"
+description = "FastAPI + LangGraph backend for the Agentic AI Smart Event Management System (Infosys Springboard, Team B)."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.115.0,<1.0.0",
+    "uvicorn[standard]>=0.32.0,<1.0.0",
+    "pydantic>=2.9.0,<3.0.0",
+    "python-dotenv>=1.0.1,<2.0.0",
+    "langgraph>=0.2.50,<1.0.0",
+    "langchain-core>=0.3.20,<2.0.0",
+    "langchain-groq>=1.0.0,<2.0.0",
+    "chromadb>=1.0.0,<2.0.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3.0,<9.0.0",
+    "httpx>=0.27.0,<1.0.0",
+]
+
+[tool.uv]
+# The backend is an application, not an installable library.
+package = false
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]

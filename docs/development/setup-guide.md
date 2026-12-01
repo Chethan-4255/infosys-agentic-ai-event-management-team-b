@@ -17,6 +17,7 @@ Before you begin, ensure your development machine meets the following prerequisi
 | **Node.js** | `v18.17.0+` | `v20.x LTS` or `v22.x LTS` | `node -v` | Required for Next.js 16 & Turbopack |
 | **npm** | `v9.x+` | `v10.x+` | `npm -v` | Bundled with Node.js |
 | **Python** | `3.10.x` | `3.11.x` or `3.12.x` | `python --version` | Required for LangGraph, FastAPI, ChromaDB |
+| **uv** | `0.5+` | Latest | `uv --version` | Backend package manager (`pip install uv`) |
 | **Git** | `2.34+` | Latest | `git --version` | Version control & branch management |
 | **Groq API Key** | - | Active Groq Cloud account | - | Required to run LLM agent reasoning |
 
@@ -47,7 +48,7 @@ infosys-agentic-ai-event-management-team-b/
 │   ├── tests/                # Pytest tool, constraint, and API tests
 │   ├── tools/                # LangChain @tool definitions (event, venue, registration)
 │   ├── .env.example          # Template environment file
-│   └── requirements.txt      # Python dependencies
+│   └── pyproject.toml        # Python dependencies
 ├── frontend/                 # Next.js 16 + React 19 + Tailwind CSS v4
 │   ├── public/               # Static assets & SVG icons
 │   ├── src/
@@ -105,12 +106,14 @@ Your terminal prompt should now display `(.venv)`.
 
 ### Step 3.3: Install Backend Dependencies
 
-Upgrade `pip` and install all required packages:
+Install `uv` and sync all required packages from the lock file:
 
 ```bash
-python -m pip install --upgrade pip
-pip install -r requirements.txt
+pip install uv
+uv sync
 ```
+
+`uv sync` installs the exact versions pinned in `uv.lock`, so every team member gets the same environment. To add a package, run `uv add <package>` and commit both `pyproject.toml` and `uv.lock`.
 
 Key dependencies installed include:
 - `fastapi` & `uvicorn[standard]`: High-performance asynchronous web framework and ASGI server.

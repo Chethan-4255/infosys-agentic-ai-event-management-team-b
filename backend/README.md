@@ -33,6 +33,7 @@ The **AI Event Management Backend** is an asynchronous Python service powering c
 ### 1. Prerequisites
 - **Python**: `3.10`, `3.11`, or `3.12`
 - **pip**: Latest version
+- **uv**: Python package manager (`pip install uv`)
 - **Groq API Key**: Obtainable from the [Groq Console](https://console.groq.com/)
 
 ### 2. Navigate to Backend Directory
@@ -57,8 +58,10 @@ source .venv/bin/activate
 
 ### 4. Install Dependencies
 ```bash
-pip install -r requirements.txt
+pip install uv
+uv sync
 ```
+`uv sync` installs the exact versions pinned in `uv.lock`. To add a package, run `uv add <package>` and commit both `pyproject.toml` and `uv.lock`.
 
 ---
 
@@ -162,7 +165,7 @@ backend/
 │   └── venue_tools.py         # check_venue_availability
 ├── .env.example               # Environment variables template
 ├── README.md                  # This documentation file
-└── requirements.txt           # Python package requirements
+└── pyproject.toml             # Python package requirements
 ```
 
 ---

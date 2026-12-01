@@ -51,7 +51,7 @@ backend/
 â”‚   â”œâ”€â”€ __init__.py
 â”‚   â””â”€â”€ test_tools.py                      # Integration tests for tools, DB, and API
 â”œâ”€â”€ .env.example                           # Sample configuration variables
-â””â”€â”€ requirements.txt                       # Python dependencies
+â””â”€â”€ pyproject.toml                         # Python dependencies
 ```
 
 ---
@@ -85,7 +85,7 @@ python -m venv .venv
 
 ### 3. Install Python Dependencies
 ```powershell
-pip install -r requirements.txt
+uv sync
 ```
 
 ### 4. Configure Environment Variables
