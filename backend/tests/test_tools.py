@@ -10,9 +10,11 @@ import pytest
 from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
+from sqlalchemy.orm import Session
 
 from agent.state import AgentResponse
 from database.db import init_db
+from database.seed import seed_database
 from rag.knowledge import initialize_knowledge_base, query_knowledge_base
 from tools.event_tools import (
     cancel_event,
@@ -22,6 +24,7 @@ from tools.event_tools import (
     update_event,
 )
 from tools.registration_tools import cancel_registration, register_participant
+from tests.factories import make_user
 from tools.venue_tools import check_venue_availability
 
 
@@ -36,9 +39,26 @@ class DeterministicEmbeddingFunction(EmbeddingFunction[Documents]):
         return vectors
 
 
+PARTICIPANTS = ("alice", "bob", "charlie", "dana", "eve")
+
+
+@pytest.fixture()
+def tools_db(patched_session_factory: None, db_session: Session) -> Session:
+    """Provide the database the tools use, seeded with venues, events, and user accounts.
+
+    Venue ids match the seed order: 1 Grand Ballroom, 2 Innovation Hub,
+    3 Executive Boardroom, 4 Rooftop Pavilion.
+    """
+    seed_database(db_session)
+    for name in PARTICIPANTS:
+        make_user(db_session, name=name.title(), email=f"{name}@example.com")
+    db_session.commit()
+    return db_session
+
+
 @pytest.fixture()
 def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Provide an isolated seeded SQLite database for each test."""
+    """Provide an isolated seeded SQLite database for the legacy health check."""
     db_file = tmp_path / "test_events.db"
     log_file = tmp_path / "test.log"
     monkeypatch.setenv("DB_PATH", str(db_file))
@@ -47,7 +67,7 @@ def isolated_db(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     return db_file
 
 
-def test_create_and_get_event_details(isolated_db: Path) -> None:
+def test_create_and_get_event_details(tools_db: Session) -> None:
     res = create_event.invoke(
         {
             "title": "Python AI Workshop",
@@ -71,7 +91,7 @@ def test_create_and_get_event_details(isolated_db: Path) -> None:
     assert details["data"]["participants"] == []
 
 
-def test_create_event_validations_and_conflicts(isolated_db: Path) -> None:
+def test_create_event_validations_and_conflicts(tools_db: Session) -> None:
     bad_time = create_event.invoke(
         {
             "title": "Invalid Time Event",
@@ -118,7 +138,7 @@ def test_create_event_validations_and_conflicts(isolated_db: Path) -> None:
     assert len(overlap["data"]["conflicts"]) == 1
 
 
-def test_search_events_filters(isolated_db: Path) -> None:
+def test_search_events_filters(tools_db: Session) -> None:
     all_res = search_events.invoke({"status": "scheduled"})
     assert all_res["success"] is True
     assert all_res["data"]["count"] >= 3
@@ -129,7 +149,7 @@ def test_search_events_filters(isolated_db: Path) -> None:
     assert "LangGraph" in filtered["data"]["events"][0]["title"]
 
 
-def test_check_venue_availability(isolated_db: Path) -> None:
+def test_check_venue_availability(tools_db: Session) -> None:
     create_res = create_event.invoke(
         {
             "title": "Board Strategy",
@@ -165,7 +185,7 @@ def test_check_venue_availability(isolated_db: Path) -> None:
     assert "Executive Boardroom" not in available_names
 
 
-def test_register_and_cancel_participant(isolated_db: Path) -> None:
+def test_register_and_cancel_participant(tools_db: Session) -> None:
     ev = create_event.invoke(
         {
             "title": "Small Roundtable",
@@ -223,7 +243,7 @@ def test_register_and_cancel_participant(isolated_db: Path) -> None:
     assert re_reg["success"] is True
 
 
-def test_update_and_cancel_event_cascade(isolated_db: Path) -> None:
+def test_update_and_cancel_event_cascade(tools_db: Session) -> None:
     ev = create_event.invoke(
         {
             "title": "Cloud Meetup",
@@ -278,6 +298,56 @@ def test_update_and_cancel_event_cascade(isolated_db: Path) -> None:
         }
     )
     assert register_after_cancel["success"] is False
+
+
+def test_registration_tools_need_an_existing_account(tools_db: Session) -> None:
+    unknown = register_participant.invoke(
+        {
+            "event_id": 1,
+            "participant_name": "No Account",
+            "participant_email": "stranger@example.com",
+        }
+    )
+    assert unknown["success"] is False
+    assert "No account found for stranger@example.com" in unknown["error"]
+
+    cancel_unknown = cancel_registration.invoke(
+        {"event_id": 1, "participant_email": "stranger@example.com"}
+    )
+    assert cancel_unknown["success"] is False
+
+
+def test_cancel_registration_by_event_and_email(tools_db: Session) -> None:
+    registered = register_participant.invoke(
+        {"event_id": 2, "participant_name": "Alice", "participant_email": "alice@example.com"}
+    )
+    assert registered["success"] is True
+    assert registered["data"]["registration"]["participant_email"] == "alice@example.com"
+
+    cancelled = cancel_registration.invoke(
+        {"event_id": 2, "participant_email": "Alice@Example.com"}
+    )
+    assert cancelled["success"] is True
+    assert cancelled["data"]["status"] == "cancelled"
+    assert cancelled["data"]["cancelled_at"].endswith("Z")
+
+    again = cancel_registration.invoke({"event_id": 2, "participant_email": "alice@example.com"})
+    assert again["success"] is False
+
+
+def test_tools_report_bad_dates_and_missing_rows_as_errors(tools_db: Session) -> None:
+    bad_date = check_venue_availability.invoke(
+        {"start_time": "next friday", "end_time": "2027-02-01T12:00:00Z"}
+    )
+    assert bad_date["success"] is False
+    assert "Invalid date or time format" in bad_date["error"]
+
+    bad_filter = search_events.invoke({"start_date": "soon"})
+    assert bad_filter["success"] is False
+
+    assert get_event_details.invoke({"event_id": 999})["error"] == "Event 999 not found."
+    assert cancel_event.invoke({"event_id": 999})["success"] is False
+    assert update_event.invoke({"event_id": 999, "title": "Ghost"})["success"] is False
 
 
 def test_rag_knowledge_base_roundtrip(tmp_path: Path) -> None:

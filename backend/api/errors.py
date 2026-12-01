@@ -19,10 +19,10 @@ STATUS_CODES: dict[type[ServiceError], int] = {
 
 
 async def service_error_handler(_request: Request, exc: ServiceError) -> JSONResponse:
-    """Return the error's message with the status code that matches its type."""
+    """Return the error's message (and any details) with the status code for its type."""
     status_code = status.HTTP_400_BAD_REQUEST
     for error_type, code in STATUS_CODES.items():
         if isinstance(exc, error_type):
             status_code = code
             break
-    return JSONResponse(status_code=status_code, content={"detail": exc.message})
+    return JSONResponse(status_code=status_code, content={"detail": exc.message, **exc.details})

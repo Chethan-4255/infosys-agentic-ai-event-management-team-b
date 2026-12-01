@@ -1,4 +1,8 @@
-"""Venue availability checking tools."""
+"""Venue availability checking tools.
+
+The tool is a thin wrapper: it parses the LLM's inputs, calls the venue service
+(the same code the REST API uses), and returns ``{"success": ..., "data"/"error": ...}``.
+"""
 
 from __future__ import annotations
 
@@ -7,13 +11,11 @@ from typing import Any
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
 
-from database.db import (
-    find_venue_conflicts,
-    get_db_connection,
-    normalize_iso_datetime,
-    row_to_dict,
-)
+from database.session import session_scope
 from observability.logger import get_logger, log_execution
+from services import venue_service
+from services.exceptions import ServiceError
+from tools.serializers import booking_to_dict, error_result, parse_iso_datetime, venue_to_dict
 
 logger = get_logger("tools.venues")
 
@@ -58,86 +60,50 @@ def check_venue_availability(
         venue_id=venue_id,
     ):
         try:
-            norm_start = normalize_iso_datetime(start_time)
-            norm_end = normalize_iso_datetime(end_time)
-            if norm_end <= norm_start:
-                return {"success": False, "error": "end_time must be strictly after start_time."}
-        except ValueError as exc:
-            return {"success": False, "error": f"Invalid datetime format: {exc}"}
-
-        try:
-            with get_db_connection() as conn:
+            start, end = venue_service.validate_time_window(
+                parse_iso_datetime(start_time), parse_iso_datetime(end_time)
+            )
+            requested_window = {
+                "start_time": start.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                "end_time": end.strftime("%Y-%m-%dT%H:%M:%SZ"),
+            }
+            with session_scope() as session:
                 if venue_id is not None:
-                    venue = row_to_dict(
-                        conn.execute("SELECT * FROM venues WHERE id = ?", (venue_id,)).fetchone()
+                    result = venue_service.check_venue_availability(
+                        session, venue_id, start, end, min_capacity
                     )
-                    if not venue:
-                        return {"success": False, "error": f"Venue {venue_id} does not exist."}
-                    if not venue["is_active"]:
-                        return {
-                            "success": True,
-                            "data": {
-                                "available": False,
-                                "reason": f"Venue '{venue['name']}' is currently inactive.",
-                                "venue": venue,
-                                "conflicts": [],
-                            },
-                        }
-                    if int(venue["capacity"]) < min_capacity:
-                        return {
-                            "success": True,
-                            "data": {
-                                "available": False,
-                                "reason": (
-                                    f"Venue capacity ({venue['capacity']}) is below "
-                                    f"required capacity ({min_capacity})."
-                                ),
-                                "venue": venue,
-                                "conflicts": [],
-                            },
-                        }
-
-                    conflicts = find_venue_conflicts(conn, venue_id, norm_start, norm_end)
-                    return {
-                        "success": True,
-                        "data": {
-                            "available": len(conflicts) == 0,
-                            "requested_window": {"start_time": norm_start, "end_time": norm_end},
-                            "venue": venue,
-                            "conflicts": conflicts,
-                        },
+                    data: dict[str, Any] = {
+                        "available": result.available,
+                        "requested_window": requested_window,
+                        "venue": venue_to_dict(result.venue),
+                        "conflicts": [booking_to_dict(event) for event in result.conflicts],
                     }
-
-                rows = conn.execute(
-                    """
-                    SELECT * FROM venues
-                    WHERE is_active = 1 AND capacity >= ?
-                    ORDER BY capacity ASC
-                    """,
-                    (min_capacity,),
-                ).fetchall()
+                    if result.reason:
+                        data["reason"] = result.reason
+                    return {"success": True, "data": data}
 
                 available_venues: list[dict[str, Any]] = []
                 unavailable_venues: list[dict[str, Any]] = []
-
-                for row in rows:
-                    venue = row_to_dict(row)
-                    assert venue is not None
-                    conflicts = find_venue_conflicts(conn, int(venue["id"]), norm_start, norm_end)
-                    if conflicts:
-                        unavailable_venues.append({**venue, "conflicts": conflicts})
-                    else:
+                for result in venue_service.find_available_venues(
+                    session, start, end, min_capacity
+                ):
+                    venue = venue_to_dict(result.venue)
+                    if result.available:
                         available_venues.append(venue)
-
+                    else:
+                        conflicts = [booking_to_dict(event) for event in result.conflicts]
+                        unavailable_venues.append({**venue, "conflicts": conflicts})
             return {
                 "success": True,
                 "data": {
-                    "requested_window": {"start_time": norm_start, "end_time": norm_end},
+                    "requested_window": requested_window,
                     "min_capacity": min_capacity,
                     "available_venues": available_venues,
                     "unavailable_venues": unavailable_venues,
                 },
             }
+        except (ServiceError, ValueError) as exc:
+            return error_result(exc)
         except Exception as exc:
             logger.exception("Unexpected error in check_venue_availability")
             return {"success": False, "error": f"Failed to check venue availability: {exc}"}

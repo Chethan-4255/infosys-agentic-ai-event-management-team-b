@@ -11,13 +11,20 @@ the REST API turns them into status codes, and the agent tools turn them into a
 
 from __future__ import annotations
 
+from typing import Any
+
 
 class ServiceError(Exception):
-    """Base class for expected business errors. ``message`` is safe to show to the user."""
+    """Base class for expected business errors.
 
-    def __init__(self, message: str) -> None:
+    ``message`` is safe to show to the user. ``details`` holds optional extra data
+    that is ready to be sent as JSON, such as the bookings that caused a conflict.
+    """
+
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
         super().__init__(message)
         self.message = message
+        self.details = details or {}
 
 
 class NotFoundError(ServiceError):

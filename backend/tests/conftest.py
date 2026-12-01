@@ -9,6 +9,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import Engine
 from sqlalchemy.orm import Session, sessionmaker
 
+import database.session as session_module
 import models  # noqa: F401  (registers every table on Base.metadata)
 from database.base import Base
 from database.session import create_db_engine, get_db
@@ -29,6 +30,16 @@ def db_session(db_engine: Engine) -> Iterator[Session]:
     factory = sessionmaker(bind=db_engine, expire_on_commit=False)
     with factory() as session:
         yield session
+
+
+@pytest.fixture()
+def patched_session_factory(db_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Make session_scope() and get_db() use the isolated test database.
+
+    Needed by tests that call code which opens its own session, such as the agent tools.
+    """
+    factory = sessionmaker(bind=db_engine, expire_on_commit=False)
+    monkeypatch.setattr(session_module, "get_session_factory", lambda: factory)
 
 
 @pytest.fixture()

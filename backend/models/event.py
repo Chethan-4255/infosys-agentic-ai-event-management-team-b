@@ -63,5 +63,25 @@ class Event(Base):
     creator: Mapped[User | None] = relationship()
     registrations: Mapped[list[Registration]] = relationship(back_populates="event")
 
+    @property
+    def venue_name(self) -> str:
+        """Name of the venue hosting the event."""
+        return self.venue.name
+
+    @property
+    def venue_location(self) -> str:
+        """Location of the venue hosting the event."""
+        return self.venue.location
+
+    @property
+    def confirmed_registrations(self) -> int:
+        """Number of participants currently registered (cancelled ones are not counted)."""
+        return sum(1 for registration in self.registrations if registration.status == "confirmed")
+
+    @property
+    def available_seats(self) -> int:
+        """Seats still free, never below zero."""
+        return max(0, self.capacity - self.confirmed_registrations)
+
     def __repr__(self) -> str:
         return f"<Event id={self.id} title={self.title!r} status={self.status}>"

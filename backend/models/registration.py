@@ -71,6 +71,41 @@ class Registration(Base):
     user: Mapped[User] = relationship(back_populates="registrations")
     event: Mapped[Event] = relationship(back_populates="registrations")
 
+    @property
+    def participant_name(self) -> str:
+        """Name of the registered user."""
+        return self.user.name
+
+    @property
+    def participant_email(self) -> str:
+        """Email of the registered user."""
+        return self.user.email
+
+    @property
+    def event_title(self) -> str:
+        """Title of the event this registration is for."""
+        return self.event.title
+
+    @property
+    def event_start_time(self) -> datetime:
+        """When the event starts."""
+        return self.event.start_time
+
+    @property
+    def event_end_time(self) -> datetime:
+        """When the event ends."""
+        return self.event.end_time
+
+    @property
+    def event_status(self) -> str:
+        """Status of the event, so a list can show that an event was cancelled."""
+        return self.event.status
+
+    @property
+    def venue_name(self) -> str:
+        """Name of the venue hosting the event."""
+        return self.event.venue.name
+
     def __repr__(self) -> str:
         return (
             f"<Registration id={self.id} user_id={self.user_id} "

@@ -7,9 +7,8 @@ from datetime import datetime, timedelta, timezone
 import pytest
 from sqlalchemy import Engine, inspect, select
 from sqlalchemy.exc import IntegrityError
-from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.orm import Session
 
-import database.session as session_module
 from database.session import create_db_engine, get_db, session_scope
 from models import (
     Event,
@@ -215,13 +214,6 @@ def test_postgresql_url_uses_the_psycopg_driver() -> None:
     assert engine.dialect.name == "postgresql"
     assert engine.driver == "psycopg"
     engine.dispose()
-
-
-@pytest.fixture()
-def patched_session_factory(db_engine: Engine, monkeypatch: pytest.MonkeyPatch) -> None:
-    """Point get_db and session_scope at the isolated test database."""
-    factory = sessionmaker(bind=db_engine, expire_on_commit=False)
-    monkeypatch.setattr(session_module, "get_session_factory", lambda: factory)
 
 
 def test_session_scope_commits_on_success(

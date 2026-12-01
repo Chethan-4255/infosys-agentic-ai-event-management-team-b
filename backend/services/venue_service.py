@@ -7,12 +7,12 @@ written once. Functions raise the errors in ``services.exceptions``.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime, timezone
+from datetime import datetime
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from database.types import utc_now
+from database.types import as_utc, utc_now
 from models import Event, EventStatus, Venue
 from observability.logger import get_logger
 from schemas.venue import VenueCreate, VenueUpdate
@@ -36,18 +36,12 @@ def validate_time_window(start_time: datetime, end_time: datetime) -> tuple[date
 
     A datetime without a timezone is treated as already being in UTC.
     """
-    start = _as_utc(start_time)
-    end = _as_utc(end_time)
+    start = as_utc(start_time)
+    end = as_utc(end_time)
     if end <= start:
         raise InvalidInputError("end_time must be after start_time.")
     return start, end
 
-
-def _as_utc(value: datetime) -> datetime:
-    """Convert a datetime to UTC, assuming UTC when it has no timezone."""
-    if value.tzinfo is None:
-        return value.replace(tzinfo=timezone.utc)
-    return value.astimezone(timezone.utc)
 
 
 def _ensure_name_is_free(session: Session, name: str, exclude_venue_id: int | None = None) -> None:
