@@ -17,7 +17,18 @@ from database.base import Base
 from database.session import create_db_engine
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
-CORE_TABLES = {"users", "venues", "events", "registrations"}
+EXPECTED_TABLES = {
+    "users",
+    "venues",
+    "events",
+    "registrations",
+    "agent_sessions",
+    "agent_runs",
+    "tool_calls",
+    "audit_logs",
+    "knowledge_documents",
+    "knowledge_chunks",
+}
 
 
 @pytest.fixture()
@@ -31,12 +42,12 @@ def migration_db(tmp_path: Path) -> Iterator[tuple[Config, Engine]]:
     engine.dispose()
 
 
-def test_upgrade_creates_the_core_tables(migration_db: tuple[Config, Engine]) -> None:
+def test_upgrade_creates_every_table(migration_db: tuple[Config, Engine]) -> None:
     alembic_config, engine = migration_db
 
     command.upgrade(alembic_config, "head")
 
-    assert CORE_TABLES <= set(inspect(engine).get_table_names())
+    assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
 
 
 def test_migrations_match_the_models(migration_db: tuple[Config, Engine]) -> None:
