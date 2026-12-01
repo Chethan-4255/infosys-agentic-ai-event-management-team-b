@@ -155,7 +155,7 @@ export default function RegistrationsPage() {
           >
 
             {/* Bright accent strip */}
-            <div className={`h-1.5 bg-gradient-to-r ${s.accent}`} />
+            <div className={`h-1.5 bg-linear-to-r ${s.accent}`} />
 
             <div className="p-5">
 
