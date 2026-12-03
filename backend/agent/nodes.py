@@ -9,6 +9,8 @@ from typing import Any, Literal
 
 from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage
 from langchain_groq import ChatGroq
+from langchain_openai import ChatOpenAI
+from langchain_anthropic import ChatAnthropic
 from pydantic import BaseModel, Field
 
 from agent.context import AgentUser, agent_user_context
@@ -77,6 +79,52 @@ def get_llm() -> ChatGroq:
         temperature=0.1,
     )
 
+def get_openai_llm():
+    """Create a configured ChatOpenAI client."""
+    api_key = os.getenv("OPENAI_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("OPENAI_API_KEY is not configured.")
+
+    model_name = os.getenv("OPENAI_MODEL", "gpt-4o-mini").strip()
+    return ChatOpenAI(
+        model=model_name,
+        api_key=api_key,
+        temperature=0.1,
+    )
+
+
+def get_anthropic_llm():
+    """Create a configured ChatAnthropic client."""
+    api_key = os.getenv("ANTHROPIC_API_KEY", "").strip()
+    if not api_key:
+        raise RuntimeError("ANTHROPIC_API_KEY is not configured.")
+
+    model_name = os.getenv("ANTHROPIC_MODEL", "").strip()
+    if not model_name:
+        raise RuntimeError("ANTHROPIC_MODEL is not configured.")
+
+    return ChatAnthropic(
+        model=model_name,
+        api_key=api_key,
+        temperature=0.1,
+    )
+
+def get_provider_llm():
+    """Return the LLM configured by LLM_PROVIDER."""
+    provider = os.getenv("LLM_PROVIDER", "groq").strip().lower()
+
+    if provider == "groq":
+        return get_llm()
+    elif provider == "openai":
+        return get_openai_llm()
+    elif provider == "anthropic":
+        return get_anthropic_llm()
+    else:
+        raise ValueError(
+            f"Unsupported LLM provider: {provider}. "
+            "Choose groq, openai, or anthropic."
+        )
+
 
 def _extract_text(content: Any) -> str:
     """Normalize LangChain AIMessage content (string or block list) to plain text."""
@@ -130,7 +178,7 @@ def agent_node(state: AgentState) -> dict[str, Any]:
     start = time.perf_counter()
     trace = list(state.get("execution_trace") or [])
     try:
-        llm = get_llm().bind_tools(ALL_TOOLS)
+        llm = get_provider_llm().bind_tools(ALL_TOOLS)
         prompt_messages: list[BaseMessage] = [
             SystemMessage(
                 content=build_system_prompt(AgentUser.from_dict(state.get("user")))
@@ -261,7 +309,7 @@ def format_output_node(state: AgentState) -> dict[str, Any]:
         ]
 
     try:
-        structured_llm = get_llm().with_structured_output(_FormattedSummary)
+        structured_llm = get_provider_llm().with_structured_output(_FormattedSummary)
         summary = structured_llm.invoke(
             [
                 SystemMessage(content=STRUCTURED_OUTPUT_PROMPT),
