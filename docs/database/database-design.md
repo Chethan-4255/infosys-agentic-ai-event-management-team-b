@@ -3,7 +3,7 @@
 This document describes the database of the **Smart Event Management Platform**: its tables, the rules the database enforces, how the schema is changed, and the starter data.
 
 > [!NOTE]
-> - Database engine: **PostgreSQL** (the automated tests run on in-memory SQLite)
+> - Database engine: **PostgreSQL** with the **pgvector** extension (the automated tests run on in-memory SQLite)
 > - Access: **SQLAlchemy 2** ORM models in `backend/models/`
 > - Schema changes: **Alembic** migrations in `backend/database/migrations/`
 > - Connection: `DATABASE_URL` in `backend/.env`, read through `core/config.py`
@@ -145,9 +145,9 @@ A permanent record of who changed what: `user_id`, `action` (for example `user.u
 | Table | One row is | Main columns |
 | :--- | :--- | :--- |
 | `knowledge_documents` | One policy or FAQ file | `title`, `source` (unique file name), `category`, `content_hash` |
-| `knowledge_chunks` | One piece of a document's text | `document_id`, `chunk_index`, `content` |
+| `knowledge_chunks` | One piece of a document's text | `document_id`, `chunk_index`, `content`, `embedding` |
 
-The embedding column is not part of these tables yet. It is added with the pgvector extension when the RAG pipeline is moved from ChromaDB to PostgreSQL.
+`knowledge_chunks.embedding` is a pgvector `vector(384)` column holding the bge-small-en-v1.5 embedding of the chunk. Policy search orders chunks by cosine distance to the question's embedding. Under SQLite, used only by the tests, the column is stored as JSON and the distance is computed in Python.
 
 ---
 
@@ -217,6 +217,7 @@ After changing a model, always create a migration and commit it with the model. 
 | :--- | :--- |
 | `create_core_tables` | `users`, `venues`, `events`, `registrations` |
 | `add_agent_audit_and_knowledge_tables` | `agent_sessions`, `agent_runs`, `tool_calls`, `audit_logs`, `knowledge_documents`, `knowledge_chunks` |
+| `add_embedding_to_knowledge_chunks` | The pgvector extension and the `knowledge_chunks.embedding` column |
 
 ---
 

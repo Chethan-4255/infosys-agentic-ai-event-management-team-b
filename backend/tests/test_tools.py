@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import hashlib
-from pathlib import Path
 from typing import Any, Iterator
 
 import pytest
-from chromadb.api.types import Documents, EmbeddingFunction, Embeddings
 from fastapi.exceptions import RequestValidationError
 from pydantic import ValidationError
 from sqlalchemy import Engine
@@ -16,7 +13,6 @@ from sqlalchemy.orm import Session
 from agent.context import AgentUser, agent_user_context
 from agent.state import AgentResponse
 from database.seed import seed_database
-from rag.knowledge import initialize_knowledge_base, query_knowledge_base
 from tools.event_tools import (
     cancel_event,
     create_event,
@@ -28,17 +24,6 @@ from tools.registration_tools import cancel_registration, register_participant
 from models import UserRole
 from tests.factories import make_user
 from tools.venue_tools import check_venue_availability
-
-
-class DeterministicEmbeddingFunction(EmbeddingFunction[Documents]):
-    """Offline deterministic 16-d embedding function for testing ChromaDB retrieval."""
-
-    def __call__(self, input: Documents) -> Embeddings:  # noqa: A002
-        vectors: Embeddings = []
-        for text in input:
-            digest = hashlib.sha256(text.lower().encode("utf-8")).digest()
-            vectors.append([digest[i] / 255.0 for i in range(16)])
-        return vectors
 
 
 PARTICIPANTS = ("alice", "bob", "charlie", "dana", "eve")
@@ -343,26 +328,6 @@ def test_tools_report_bad_dates_and_missing_rows_as_errors(tools_db: Session) ->
     assert get_event_details.invoke({"event_id": 999})["error"] == "Event 999 not found."
     assert cancel_event.invoke({"event_id": 999})["success"] is False
     assert update_event.invoke({"event_id": 999, "title": "Ghost"})["success"] is False
-
-
-def test_rag_knowledge_base_roundtrip(tmp_path: Path) -> None:
-    chroma_dir = str(tmp_path / "chroma_test")
-    embed_fn = DeterministicEmbeddingFunction()
-
-    seeded_count = initialize_knowledge_base(
-        persist_dir=chroma_dir,
-        embedding_function=embed_fn,
-    )
-    assert seeded_count == 5
-
-    matches = query_knowledge_base(
-        query="What is the participant refund policy?",
-        top_k=3,
-        persist_dir=chroma_dir,
-        embedding_function=embed_fn,
-    )
-    assert len(matches) == 3
-    assert all("content" in m and "source" in m for m in matches)
 
 
 def _run_coroutine_sync(coro: Any) -> Any:

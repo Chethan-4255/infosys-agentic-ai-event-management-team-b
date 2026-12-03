@@ -26,9 +26,9 @@ RUN uv sync --frozen --no-dev
 
 COPY . .
 
-# Run as a normal user instead of root. data/ holds the ChromaDB index, logs/ the log file.
+# Run as a normal user instead of root. logs/ holds the log file.
 RUN useradd --create-home appuser \
-    && mkdir -p data logs \
+    && mkdir -p logs \
     && chown -R appuser:appuser /app
 USER appuser
 
