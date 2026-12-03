@@ -18,7 +18,7 @@ Before you begin, ensure your development machine meets the following prerequisi
 | **npm** | `v9.x+` | `v10.x+` | `npm -v` | Bundled with Node.js |
 | **Python** | `3.10.x` | `3.11.x` or `3.12.x` | `python --version` | Required for LangGraph, FastAPI, ChromaDB |
 | **uv** | `0.5+` | Latest | `uv --version` | Backend package manager (`pip install uv`) |
-| **PostgreSQL** | `14` | `16` | `psql --version` | Application database. Can be run with Docker instead (`docker compose up db`) |
+| **PostgreSQL** | `14` with pgvector | `16` with pgvector | `psql --version` | Application database. Plain PostgreSQL is not enough: the migrations need the pgvector extension. `docker compose up -d db` provides both |
 | **Git** | `2.34+` | Latest | `git --version` | Version control & branch management |
 | **Groq API Key** | - | Active Groq Cloud account | - | Required to run LLM agent reasoning |
 
@@ -40,7 +40,7 @@ cd infosys-agentic-ai-event-management-team-b
 
 ```text
 infosys-agentic-ai-event-management-team-b/
-├── backend/                  # FastAPI + LangGraph + PostgreSQL + ChromaDB
+├── backend/                  # FastAPI + LangGraph + PostgreSQL (pgvector)
 │   ├── agent/                # LangGraph nodes, state, prompts, graph compiler
 │   ├── api/                  # FastAPI routers: auth, events, venues, registrations, users, chat
 │   ├── core/                 # Settings (config.py) and security (password hashing, JWT)
@@ -49,7 +49,7 @@ infosys-agentic-ai-event-management-team-b/
 │   ├── schemas/              # Pydantic request and response models
 │   ├── services/             # Business rules shared by the API and the agent tools
 │   ├── observability/        # Structured logging, timing, ContextVar session tracking
-│   ├── rag/                  # ChromaDB vector store (local ONNX MiniLM embeddings)
+│   ├── rag/                  # Knowledge base in PostgreSQL with pgvector (bge-small embeddings)
 │   ├── tests/                # Pytest tool, constraint, and API tests
 │   ├── tools/                # LangChain @tool definitions (event, venue, registration)
 │   ├── .env.example          # Template environment file
@@ -69,7 +69,7 @@ infosys-agentic-ai-event-management-team-b/
 
 ## 3. Backend Setup Step-by-Step
 
-The backend runs on Python 3.10+ using FastAPI and LangGraph. It stores its data in PostgreSQL and keeps the policy knowledge base in a local ChromaDB vector store (`data/chroma_db`).
+The backend runs on Python 3.10+ using FastAPI and LangGraph. It stores its data, including the policy knowledge base and its embeddings, in PostgreSQL with the pgvector extension.
 
 ### Step 3.1: Navigate to Backend Directory
 
@@ -78,7 +78,7 @@ cd backend
 ```
 
 > [!CAUTION]
-> Always execute backend Python commands with the working directory set to `backend/`. Running from the root repository folder will cause relative database and logging paths (`data/chroma_db`, `logs/agent.log`) to resolve incorrectly.
+> Always execute backend Python commands with the working directory set to `backend/`. Running from the root repository folder will cause relative database and logging paths (`logs/agent.log`) to resolve incorrectly.
 
 ### Step 3.2: Create and Activate Virtual Environment
 
@@ -124,7 +124,7 @@ Key dependencies installed include:
 - `fastapi` & `uvicorn[standard]`: High-performance asynchronous web framework and ASGI server.
 - `langgraph` & `langchain-core`: Graph-based agent orchestration and state management.
 - `langchain-groq`: Groq LLM integration.
-- `chromadb`: Vector database for RAG retrieval using bundled local ONNX embeddings (`all-MiniLM-L6-v2`).
+- `pgvector` & `sentence-transformers`: Vector column type for PostgreSQL and the local `bge-small-en-v1.5` embedding model for RAG.
 - `pydantic`: Schema validation and structured outputs.
 - `sqlalchemy`, `alembic` & `psycopg`: Database access, migrations, and the PostgreSQL driver.
 - `pyjwt` & `bcrypt`: Login tokens and password hashing.
@@ -170,7 +170,7 @@ Create an empty database once. With a local PostgreSQL install:
 createdb -U postgres event_management
 ```
 
-Or start PostgreSQL in Docker from the repository root, which creates the database for you:
+The migrations need the pgvector extension, which a plain PostgreSQL install does not include. The simplest way to get both is to start PostgreSQL in Docker from the repository root, which also creates the database for you:
 
 ```bash
 docker compose up -d db
@@ -196,7 +196,7 @@ uv run uvicorn api.chat:app --reload --host 0.0.0.0 --port 8000
 On startup, the backend:
 1. Initializes structured console and rotating file logging (`logs/agent.log`).
 2. Checks the database and logs a warning if it is unreachable or the tables are missing.
-3. Embeds and persists the 5 core policy documents in ChromaDB (`data/chroma_db`).
+3. Embeds the 5 core policy documents and stores them in PostgreSQL, if they are not there yet. The first run downloads the embedding model.
 4. Compiles the LangGraph `StateGraph` with in-memory `MemorySaver`.
 
 ---
@@ -247,8 +247,6 @@ The following table explains all environment variables recognized by the backend
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `1440` | How long a login token is valid. |
 | `CORS_ORIGINS` | No | `http://localhost:3000,http://127.0.0.1:3000` | Frontend addresses allowed to call the API, comma-separated. |
 | `APP_ENV` | No | `development` | `development`, `test`, or `production`. |
-| `CHROMA_PERSIST_DIR` | No | `data/chroma_db` | Storage folder for the persistent ChromaDB vector index. |
-| `CHROMA_MODEL_CACHE` | No | *System default* | Optional cache path for ChromaDB's ONNX embedding model files. |
 | `LOG_LEVEL` | No | `INFO` | Python logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
 | `LOG_FILE` | No | `logs/agent.log` | Path for the rotating JSON-structured log file (5 MB per file, 3 backups). |
 
@@ -336,13 +334,13 @@ To prevent confusion, review what is currently implemented versus planned:
 | **Database** | ✅ **IMPLEMENTED** | PostgreSQL through SQLAlchemy with Alembic migrations and a seed script (`backend/models/`, `backend/database/`). |
 | **Agent Core (LangGraph)** | ✅ **IMPLEMENTED** | Stateful agent graph with Groq reasoning, tool executor, output formatter, and error handler (`backend/agent/`). Acts for the logged-in user. |
 | **Agent Tools** | ✅ **IMPLEMENTED** | 9 tools that call the same services as the REST API (`backend/tools/`). |
-| **RAG Knowledge Base** | ✅ **IMPLEMENTED** | ChromaDB with local ONNX embeddings for 5 policy documents (`backend/rag/knowledge.py`). |
+| **RAG Knowledge Base** | ✅ **IMPLEMENTED** | Semantic search over 5 policy documents stored in PostgreSQL with pgvector, embedded locally with `bge-small-en-v1.5` (`backend/rag/knowledge.py`). |
 | **CORS Middleware** | ✅ **IMPLEMENTED** | The origins in `CORS_ORIGINS` may call the API from a browser. |
 | **Docker** | ✅ **IMPLEMENTED** | `docker-compose.yml` runs PostgreSQL, the backend, and the frontend. |
 | **Frontend Shell** | ✅ **IMPLEMENTED** | Responsive Navbar and Sidebar with routing structure (`frontend/src/components/layout/`). |
 | **Frontend Content Pages** | 🟡 **IN PROGRESS** | Several pages are built with sample data. Pages are not yet connected to the API. |
 | **Agent Run History** | 🟡 **IN PROGRESS** | Tables exist; runs are currently logged to a file and returned in the chat response. |
-| **RAG on pgvector** | ⏳ **PLANNED** | Policy documents will move from ChromaDB to PostgreSQL. |
+| **Policy documents as files** | ⏳ **PLANNED** | The policy texts are still written inside the code; they will move to files with a loader. |
 
 ---
 
@@ -371,8 +369,8 @@ To prevent confusion, review what is currently implemented versus planned:
   ```
 - **Fix for Next.js**: Next.js will automatically prompt: `Port 3000 is in use, would you like to run on another port instead? (Y/n)`. Type `Y` to run on 3001.
 
-### Issue 4: ChromaDB ONNX Model Download Hang or File Lock
-- **Cause**: ChromaDB's default embedding function downloads its ONNX model on initial boot. Slow network or firewall rules can cause a delay.
+### Issue 4: Embedding Model Download Hang
+- **Cause**: The embedding model (`BAAI/bge-small-en-v1.5`) is downloaded from Hugging Face the first time a policy question is asked or the knowledge base is seeded. A slow network or a firewall can make this hang.
 - **Fix**: Ensure your machine has internet access during the very first run. The model weights are cached locally once downloaded.
 
 ### Issue 5: Database Errors on Startup or Login

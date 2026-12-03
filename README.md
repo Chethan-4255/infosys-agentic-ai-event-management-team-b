@@ -29,7 +29,7 @@ FastAPI backend ── auth ── events ── venues ── registrations ─
       ▼                                   ▼
 LangGraph agent ──► tools ──────────► service layer ──► PostgreSQL
       │                                (one set of business rules)
-      └──► RAG tool ──► ChromaDB (policy and FAQ documents)
+      └──► RAG tool ──► PostgreSQL + pgvector (policy and FAQ documents)
 ```
 
 The LLM never touches the database. It can only call a fixed set of tools, and every tool calls the same service functions as the REST API. The rules (no double booking, no overbooking, admin-only actions) therefore apply the same way in the chat and in the UI.
@@ -52,7 +52,7 @@ The LLM never touches the database. It can only call a fixed set of tools, and e
 | Database | PostgreSQL, SQLAlchemy 2, Alembic migrations |
 | Authentication | JWT access tokens (PyJWT), bcrypt password hashing |
 | Agent | LangGraph, LangChain Core, Groq LLM |
-| Knowledge base (RAG) | ChromaDB with local ONNX embeddings |
+| Knowledge base (RAG) | PostgreSQL + pgvector with bge-small-en-v1.5 embeddings (runs locally, no API key) |
 | Testing | Pytest, FastAPI TestClient |
 | Packaging | uv (`pyproject.toml` + `uv.lock`), npm |
 | Containers | Docker, Docker Compose |
@@ -70,12 +70,12 @@ The LLM never touches the database. It can only call a fixed set of tools, and e
 | Registration API | ✅ | Register, cancel, my registrations, participant list |
 | Database | ✅ | 10 tables, constraints, Alembic migrations, seed script |
 | AI agent | ✅ | 9 tools, multi-step workflows, acts for the logged-in user |
-| Policy questions (RAG) | ✅ | ChromaDB over built-in policy text |
+| Policy questions (RAG) | ✅ | Semantic search in PostgreSQL with pgvector, over built-in policy text |
 | Backend tests | ✅ | Unit, API, agent, and migration tests |
 | Docker | ✅ | Dockerfiles and `docker-compose.yml` (PostgreSQL + backend + frontend) |
 | Frontend pages | 🟡 | App shell and several pages are built with sample data; pages are not yet connected to the API |
 | Agent run history in the database | 🟡 | Tables exist; the agent currently logs runs to a file and returns them in the chat response |
-| RAG on PostgreSQL + pgvector | ⏳ | Planned; policy documents will move from ChromaDB |
+| Policy documents as files | ⏳ | Planned; the policy texts are still written inside the code |
 | End-to-end browser tests | ⏳ | Planned (Playwright) |
 | Cloud deployment | ⏳ | Planned |
 
@@ -93,7 +93,7 @@ The LLM never touches the database. It can only call a fixed set of tools, and e
 │   ├── schemas/              Pydantic request and response models
 │   ├── services/             Business rules shared by the API and the agent tools
 │   ├── tools/                Agent tools (thin wrappers around the services)
-│   ├── rag/                  ChromaDB knowledge base and policy search tool
+│   ├── rag/                  Knowledge base (pgvector) and the policy search tool
 │   ├── observability/        Structured logging
 │   ├── tests/                Pytest suite
 │   ├── alembic.ini           Migration configuration
@@ -139,7 +139,7 @@ docker compose exec backend python -m database.seed --admin-email admin@example.
 
 - Python 3.10 or newer, and uv (`pip install uv`)
 - Node.js 20 or newer
-- PostgreSQL 14 or newer (or run only the database with `docker compose up db`)
+- PostgreSQL 14 or newer with the pgvector extension. The easiest way is `docker compose up -d db`, which already includes it
 - A Groq API key from the [Groq Console](https://console.groq.com/) for the AI assistant
 
 ### Backend
@@ -176,7 +176,6 @@ Open http://localhost:3000.
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | Token lifetime, default 1440 (24 hours) |
 | `CORS_ORIGINS` | No | Frontend addresses allowed to call the API, comma-separated |
 | `APP_ENV` | No | `development`, `test`, or `production`. Production refuses a weak JWT secret |
-| `CHROMA_PERSIST_DIR` | No | Where the ChromaDB index is stored |
 | `LOG_LEVEL`, `LOG_FILE` | No | Logging level and log file path |
 
 Never commit `.env`. It is listed in `.gitignore`.

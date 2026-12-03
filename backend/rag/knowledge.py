@@ -6,21 +6,26 @@ import hashlib
 import math
 from functools import lru_cache
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
-from sentence_transformers import SentenceTransformer
 from sqlalchemy import func, select
 from database.session import session_scope
 from models.knowledge import KnowledgeChunk, KnowledgeDocument
 from observability.logger import get_logger, log_execution
 
+if TYPE_CHECKING:
+    from sentence_transformers import SentenceTransformer
+
 logger = get_logger("rag.knowledge")
 
 MODEL_NAME = "BAAI/bge-small-en-v1.5"
 EMBEDDING_DIMENSION = 384
-CHUNK_SIZE = 500
-CHUNK_OVERLAP = 50
+# Chunk sizes are counted in words. The model reads at most 512 tokens, which is
+# roughly 350 English words, so chunks stay well below that. Anything longer
+# would be cut off silently when it is embedded.
+CHUNK_SIZE = 220
+CHUNK_OVERLAP = 30
 
 DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
     {
@@ -89,7 +94,14 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
 
 @lru_cache(maxsize=1)
 def _get_embedding_model() -> SentenceTransformer:
-    """Load the BGE embedding model once and reuse it."""
+    """Load the BGE embedding model once and reuse it.
+
+    The library is imported here, not at the top of the file, because it loads
+    PyTorch. Importing it at the top would slow down every start of the app and
+    every test run, even when no policy question is asked.
+    """
+    from sentence_transformers import SentenceTransformer
+
     return SentenceTransformer(MODEL_NAME)
 
 
@@ -125,6 +137,11 @@ def _split_text(text: str) -> list[str]:
 
         if chunk:
             chunks.append(chunk)
+
+        # This chunk reached the end of the text. Going on would only repeat
+        # the overlap words as an extra small chunk.
+        if end >= len(words):
+            break
 
         start += CHUNK_SIZE - CHUNK_OVERLAP
 
@@ -217,7 +234,7 @@ def query_knowledge_base(
         query_embedding = _embed_query(query)
 
         with session_scope() as session:
-            if session.bind.dialect.name == "sqlite":
+            if session.get_bind().dialect.name == "sqlite":
                 rows = session.execute(
                     select(
                         KnowledgeChunk.content,

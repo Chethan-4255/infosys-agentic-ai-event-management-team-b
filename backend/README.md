@@ -1,6 +1,6 @@
 # AI Event Management Backend
 
-The backend of the Smart Event Management System: a **FastAPI** service with JWT authentication, REST endpoints for events, venues, registrations and users, and a **LangGraph** agent that performs the same operations from a chat message. Data is stored in **PostgreSQL** through **SQLAlchemy**, and policy questions are answered from a **ChromaDB** knowledge base.
+The backend of the Smart Event Management System: a **FastAPI** service with JWT authentication, REST endpoints for events, venues, registrations and users, and a **LangGraph** agent that performs the same operations from a chat message. Data is stored in **PostgreSQL** through **SQLAlchemy**, and policy questions are answered from a knowledge base stored in the same database with **pgvector**.
 
 Run every command in this file from the `backend/` directory.
 
@@ -36,7 +36,6 @@ To use a protected endpoint in Swagger UI, call `POST /api/auth/login`, click **
 | `CORS_ORIGINS` | No | Frontend addresses allowed to call the API |
 | `APP_ENV` | No | `development`, `test`, or `production` |
 | `GROQ_API_KEY`, `GROQ_MODEL` | For chat | LLM used by the agent |
-| `CHROMA_PERSIST_DIR` | No | ChromaDB storage folder |
 | `LOG_LEVEL`, `LOG_FILE` | No | Logging |
 
 The database, JWT, and CORS settings are read through `core/config.py`. Use `get_settings()` instead of reading environment variables directly.
@@ -63,7 +62,7 @@ backend/
 ├── core/                   config.py (settings) and security.py (bcrypt, JWT)
 ├── agent/                  LangGraph graph, nodes, prompts, state, logged-in user context
 ├── tools/                  Agent tools: thin wrappers that call the services
-├── rag/                    ChromaDB knowledge base and the policy search tool
+├── rag/                    Knowledge base (pgvector) and the policy search tool
 ├── observability/          Structured logging helpers
 ├── tests/                  Pytest suite
 ├── alembic.ini
