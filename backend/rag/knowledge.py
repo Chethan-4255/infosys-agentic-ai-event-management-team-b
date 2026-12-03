@@ -1,37 +1,26 @@
-"""ChromaDB-backed RAG knowledge base for event policies, venue guidelines, and FAQs.
-
-Embeddings: uses ChromaDB's built-in ONNX MiniLM-L6-v2 model (DefaultEmbeddingFunction),
-which runs fully offline with no external API key required.
+"""Database-backed RAG knowledge base for event policies, venue guidelines, and FAQs.
+Embeddings are generated with the BGE sentence-transformer model.
 """
-
 from __future__ import annotations
-
-import os
-from pathlib import Path
+import hashlib
+import math
+from functools import lru_cache
+from types import SimpleNamespace
 from typing import Any
-
-import chromadb
-from chromadb.api.types import Documents, Embeddings
-from chromadb.api.types import EmbeddingFunction
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
-
+from sentence_transformers import SentenceTransformer
+from sqlalchemy import func, select
+from database.session import session_scope
+from models.knowledge import KnowledgeChunk, KnowledgeDocument
 from observability.logger import get_logger, log_execution
 
 logger = get_logger("rag.knowledge")
 
-COLLECTION_NAME = "event_knowledge"
-DEFAULT_CHROMA_DIR = "data/chroma_db"
-
-
-def _make_default_embedding_function() -> EmbeddingFunction[Documents]:
-    """Return ChromaDB's local ONNX embedding function, overridable via CHROMA_MODEL_CACHE."""
-    cache_dir = os.getenv("CHROMA_MODEL_CACHE", "")
-    if cache_dir:
-        os.environ.setdefault("SENTENCE_TRANSFORMERS_HOME", cache_dir)
-        os.environ.setdefault("CHROMA_ONNX_MODEL_CACHE", cache_dir)
-    from chromadb.utils.embedding_functions import DefaultEmbeddingFunction
-    return DefaultEmbeddingFunction()
+MODEL_NAME = "BAAI/bge-small-en-v1.5"
+EMBEDDING_DIMENSION = 384
+CHUNK_SIZE = 500
+CHUNK_OVERLAP = 50
 
 DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
     {
@@ -98,139 +87,221 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
 ]
 
 
-def get_chroma_persist_dir() -> str:
-    """Return the configured ChromaDB persistence directory."""
-    return os.getenv("CHROMA_PERSIST_DIR", DEFAULT_CHROMA_DIR)
+@lru_cache(maxsize=1)
+def _get_embedding_model() -> SentenceTransformer:
+    """Load the BGE embedding model once and reuse it."""
+    return SentenceTransformer(MODEL_NAME)
 
 
-def _get_collection(
-    persist_dir: str | None = None,
-    embedding_function: EmbeddingFunction[Documents] | None = None,
-) -> chromadb.Collection:
-    """Open or create the persistent ChromaDB knowledge collection."""
-    target_dir = persist_dir or get_chroma_persist_dir()
-    Path(target_dir).mkdir(parents=True, exist_ok=True)
-    client = chromadb.PersistentClient(path=target_dir)
-    embed_fn = embedding_function or _make_default_embedding_function()
-    return client.get_or_create_collection(
-        name=COLLECTION_NAME,
-        embedding_function=embed_fn,
-        metadata={"hnsw:space": "cosine"},
+def _embed_texts(texts: list[str]) -> list[list[float]]:
+    """Generate normalized BGE embeddings for document passages."""
+    if not texts:
+        return []
+
+    model = _get_embedding_model()
+    embeddings = model.encode(
+        texts,
+        normalize_embeddings=True,
+        show_progress_bar=False,
     )
+    return embeddings.tolist()
 
 
-def initialize_knowledge_base(
-    persist_dir: str | None = None,
-    embedding_function: EmbeddingFunction[Documents] | None = None,
-) -> int:
-    """Seed default event-management policy documents into ChromaDB if empty.
+def _embed_query(query: str) -> list[float]:
+    """Generate an embedding for a search query using BGE's query instruction."""
+    instruction = "Represent this sentence for searching relevant passages: "
+    return _embed_texts([instruction + query])[0]
 
-    Uses the provided embedding_function; if none is given, falls back to the
-    local ONNX MiniLM model bundled with ChromaDB (no API key required).
-    """
+
+def _split_text(text: str) -> list[str]:
+    """Split a document into overlapping text chunks."""
+    words = text.split()
+    chunks = []
+    start = 0
+
+    while start < len(words):
+        end = start + CHUNK_SIZE
+        chunk = " ".join(words[start:end])
+
+        if chunk:
+            chunks.append(chunk)
+
+        start += CHUNK_SIZE - CHUNK_OVERLAP
+
+    return chunks
+
+
+def initialize_knowledge_base() -> int:
+    """Seed default policy documents if the knowledge base is empty."""
     with log_execution(logger, "rag.initialize_knowledge_base"):
-        collection = _get_collection(
-            persist_dir=persist_dir,
-            embedding_function=embedding_function,
-        )
-        existing_count = collection.count()
-        if existing_count > 0:
-            logger.info(
-                "ChromaDB collection '%s' already has %d documents",
-                COLLECTION_NAME,
-                existing_count,
+        with session_scope() as session:
+            count = session.scalar(
+                select(func.count(KnowledgeDocument.id))
+            ) or 0
+
+        if count == 0:
+            add_documents(DEFAULT_KNOWLEDGE_DOCUMENTS)
+
+        with session_scope() as session:
+            return session.scalar(
+                select(func.count(KnowledgeDocument.id))
+            ) or 0
+
+
+def add_documents(documents: list[dict[str, Any]]) -> int:
+    """Split, embed, and store policy documents and their chunks."""
+    added = 0
+
+    with session_scope() as session:
+        for doc in documents:
+            source = str(doc.get("source", "knowledge_base.md"))
+            content = str(doc["text"])
+            content_hash = hashlib.sha256(content.encode("utf-8")).hexdigest()
+
+            existing = session.scalar(
+                select(KnowledgeDocument).where(
+                    KnowledgeDocument.source == source
+                )
             )
-            return existing_count
 
-        return add_documents(
-            DEFAULT_KNOWLEDGE_DOCUMENTS,
-            persist_dir=persist_dir,
-            embedding_function=embedding_function,
-        )
+            if existing and existing.content_hash == content_hash:
+                continue
 
+            chunks = _split_text(content)
+            embeddings = _embed_texts(chunks)
 
-def add_documents(
-    documents: list[dict[str, Any]],
-    persist_dir: str | None = None,
-    embedding_function: EmbeddingFunction[Documents] | None = None,
-) -> int:
-    """Upsert knowledge documents into the ChromaDB collection."""
-    if not documents:
-        return 0
+            if existing:
+                existing.title = source
+                existing.category = str(doc.get("category", "general"))
+                existing.content_hash = content_hash
 
-    collection = _get_collection(
-        persist_dir=persist_dir,
-        embedding_function=embedding_function,
-    )
-    ids = [str(doc["id"]) for doc in documents]
-    texts = [str(doc["text"]) for doc in documents]
-    metadatas = [
-        {
-            "source": str(doc.get("source", "knowledge_base.md")),
-            "category": str(doc.get("category", "general")),
-        }
-        for doc in documents
-    ]
-    collection.upsert(ids=ids, documents=texts, metadatas=metadatas)
-    logger.info("Upserted %d documents into ChromaDB collection '%s'", len(documents), COLLECTION_NAME)
-    return len(documents)
+                # Flush old chunk deletions before inserting replacement chunks.
+                existing.chunks.clear()
+                session.flush()
+
+                document = existing
+            else:
+                document = KnowledgeDocument(
+                    title=source,
+                    source=source,
+                    category=str(doc.get("category", "general")),
+                    content_hash=content_hash,
+                )
+                session.add(document)
+                session.flush()
+
+            for index, (chunk, embedding) in enumerate(
+                zip(chunks, embeddings)
+            ):
+                document.chunks.append(
+                    KnowledgeChunk(
+                        chunk_index=index,
+                        content=chunk,
+                        embedding=embedding,
+                    )
+                )
+
+            added += 1
+
+    logger.info("Added or updated %d knowledge documents", added)
+    return added
 
 
 def query_knowledge_base(
     query: str,
     top_k: int = 4,
-    persist_dir: str | None = None,
-    embedding_function: EmbeddingFunction[Documents] | None = None,
 ) -> list[dict[str, Any]]:
-    """Retrieve the most relevant knowledge chunks for a user question."""
+    """Retrieve the most relevant knowledge chunks using cosine similarity."""
     with log_execution(logger, "rag.query_knowledge_base", query=query, top_k=top_k):
-        collection = _get_collection(
-            persist_dir=persist_dir,
-            embedding_function=embedding_function,
-        )
-        if collection.count() == 0:
-            add_documents(
-                DEFAULT_KNOWLEDGE_DOCUMENTS,
-                persist_dir=persist_dir,
-                embedding_function=embedding_function,
-            )
-            # re-fetch count so n_results is correct after auto-seeding
-            collection = _get_collection(
-                persist_dir=persist_dir,
-                embedding_function=embedding_function,
-            )
+        initialize_knowledge_base()
+        query_embedding = _embed_query(query)
 
-        n_results = min(top_k, max(1, collection.count()))
-        results = collection.query(
-            query_texts=[query],
-            n_results=n_results,
-            include=["documents", "metadatas", "distances"],
-        )
+        with session_scope() as session:
+            if session.bind.dialect.name == "sqlite":
+                rows = session.execute(
+                    select(
+                        KnowledgeChunk.content,
+                        KnowledgeDocument.source,
+                        KnowledgeDocument.category,
+                        KnowledgeChunk.embedding,
+                    )
+                    .join(
+                        KnowledgeDocument,
+                        KnowledgeChunk.document_id == KnowledgeDocument.id,
+                    )
+                    .where(KnowledgeChunk.embedding.is_not(None))
+                ).all()
 
-        docs = results.get("documents", [[]])[0]
-        metas = results.get("metadatas", [[]])[0]
-        distances = results.get("distances", [[]])[0]
+                def cosine_distance(
+                    a: list[float], b: list[float]
+                ) -> float:
+                    dot = sum(x * y for x, y in zip(a, b))
+                    norm_a = math.sqrt(sum(x * x for x in a))
+                    norm_b = math.sqrt(sum(y * y for y in b))
 
-        matches: list[dict[str, Any]] = []
-        for idx, text in enumerate(docs):
-            meta = metas[idx] if idx < len(metas) and metas[idx] else {}
-            distance = float(distances[idx]) if idx < len(distances) else None
-            matches.append(
-                {
-                    "content": text,
-                    "source": meta.get("source", "knowledge_base.md"),
-                    "category": meta.get("category", "general"),
-                    "distance": round(distance, 4) if distance is not None else None,
-                }
-            )
-        return matches
+                    if norm_a == 0 or norm_b == 0:
+                        return 1.0
+
+                    return 1.0 - dot / (norm_a * norm_b)
+
+                rows = [
+                    SimpleNamespace(
+                        content=row.content,
+                        source=row.source,
+                        category=row.category,
+                        distance=cosine_distance(
+                            query_embedding, row.embedding
+                        ),
+                    )
+                    for row in rows
+                ]
+                rows.sort(key=lambda row: row.distance)
+                rows = rows[:top_k]
+
+            else:
+                rows = session.execute(
+                    select(
+                        KnowledgeChunk.content,
+                        KnowledgeDocument.source,
+                        KnowledgeDocument.category,
+                        KnowledgeChunk.embedding.cosine_distance(
+                            query_embedding
+                        ).label("distance"),
+                    )
+                    .join(
+                        KnowledgeDocument,
+                        KnowledgeChunk.document_id == KnowledgeDocument.id,
+                    )
+                    .where(KnowledgeChunk.embedding.is_not(None))
+                    .order_by("distance")
+                    .limit(top_k)
+                ).all()
+
+        return [
+            {
+                "content": row.content,
+                "source": row.source,
+                "category": row.category,
+                "distance": round(float(row.distance), 4),
+            }
+            for row in rows
+        ]
 
 
 class KnowledgeQueryInput(BaseModel):
     """Input schema for querying the event management RAG knowledge base."""
 
-    query: str = Field(..., min_length=2, description="Natural-language policy or FAQ question.")
-    top_k: int = Field(default=4, ge=1, le=10, description="Number of matching passages to return.")
+    query: str = Field(
+        ...,
+        min_length=2,
+        description="Natural-language policy or FAQ question.",
+    )
+    top_k: int = Field(
+        default=4,
+        ge=1,
+        le=10,
+        description="Number of matching passages to return.",
+    )
 
 
 @tool(args_schema=KnowledgeQueryInput)
@@ -238,6 +309,7 @@ def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
     """Search event management policies, venue guidelines, refund rules, and FAQs via RAG."""
     try:
         matches = query_knowledge_base(query=query, top_k=top_k)
+
         if not matches:
             return {
                 "success": True,
@@ -247,7 +319,9 @@ def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
                     "note": "No matching knowledge base documents found.",
                 },
             }
-        sources = sorted({str(m["source"]) for m in matches})
+
+        sources = sorted({str(match["source"]) for match in matches})
+
         return {
             "success": True,
             "data": {
@@ -255,6 +329,10 @@ def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
                 "sources": sources,
             },
         }
+
     except Exception as exc:
         logger.exception("RAG retrieval failed")
-        return {"success": False, "error": f"Knowledge base query failed: {exc}"}
+        return {
+            "success": False,
+            "error": f"Knowledge base query failed: {exc}",
+        }
