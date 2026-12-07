@@ -40,7 +40,9 @@ def test_export_from_a_revision_holds_only_the_later_changes() -> None:
     sql = render_sql(from_revision=PREVIOUS_REVISION)
 
     assert "ALTER TABLE events ADD COLUMN image_url VARCHAR(500);" in sql
-    assert "CREATE TABLE" not in sql
+    # Tables made by the first migrations are not in it; later ones may be.
+    assert "CREATE TABLE users" not in sql
+    assert "CREATE TABLE events" not in sql
     assert f"WHERE alembic_version.version_num = '{PREVIOUS_REVISION}'" in sql
 
 

@@ -23,8 +23,14 @@ router = APIRouter(tags=["Registrations"])
     response_model=RegistrationRead,
     status_code=status.HTTP_201_CREATED,
     responses={
+        400: {"description": "The ticket type is not one of the event's, or none was chosen."},
         404: {"description": "The event does not exist."},
-        409: {"description": "The event is full, not scheduled, or you are already registered."},
+        409: {
+            "description": (
+                "The event is full, the ticket type is sold out, the event is not "
+                "scheduled, or you are already registered."
+            )
+        },
     },
 )
 def register_for_event(
@@ -33,9 +39,17 @@ def register_for_event(
     db: DbSession,
     data: RegistrationCreate | None = None,
 ) -> Registration:
-    """Register the logged-in user for an event. The body is optional."""
-    ticket_type = data.ticket_type if data else "standard"
-    return registration_service.register_user_for_event(db, user, event_id, ticket_type)
+    """Register the logged-in user for an event.
+
+    The body is needed only when the event has more than one ticket type.
+    """
+    return registration_service.register_user_for_event(
+        db,
+        user,
+        event_id,
+        ticket_type=data.ticket_type if data else None,
+        ticket_type_id=data.ticket_type_id if data else None,
+    )
 
 
 @router.delete(

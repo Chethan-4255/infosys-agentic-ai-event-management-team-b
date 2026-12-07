@@ -56,17 +56,6 @@ def test_user_can_register_without_sending_a_body(
     assert body["cancelled_at"] is None
 
 
-def test_user_can_choose_a_ticket_type(client: TestClient, alice: User, event: Event) -> None:
-    response = client.post(
-        f"/api/events/{event.id}/register",
-        json={"ticket_type": "student"},
-        headers=auth_headers(alice),
-    )
-
-    assert response.status_code == 201
-    assert response.json()["ticket_type"] == "student"
-
-
 def test_register_rejects_duplicates_full_events_and_bad_input(
     client: TestClient, alice: User, bob: User, event: Event
 ) -> None:
@@ -87,7 +76,8 @@ def test_register_rejects_duplicates_full_events_and_bad_input(
     assert full.status_code == 409
     assert "full capacity" in full.json()["detail"]
     assert unknown.status_code == 404
-    assert bad_ticket.status_code == 422
+    assert bad_ticket.status_code == 400
+    assert "no ticket types" in bad_ticket.json()["detail"]
     assert logged_out.status_code == 401
 
 

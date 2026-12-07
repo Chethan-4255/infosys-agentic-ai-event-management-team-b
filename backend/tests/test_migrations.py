@@ -124,12 +124,66 @@ def test_policies_can_belong_to_an_event_or_a_venue_and_back(migration_db: tuple
     command.upgrade(alembic_config, "head")
     columns = {column["name"] for column in inspect(engine).get_columns("knowledge_documents")}
 
-    command.downgrade(alembic_config, "-1")
+    command.downgrade(alembic_config, "e07b23238ac0")
 
     assert {"event_id", "venue_id"} <= columns
     assert not {"event_id", "venue_id"} & {
         column["name"] for column in inspect(engine).get_columns("knowledge_documents")
     }
+
+
+def test_ticket_types_are_added_and_removed(migration_db: tuple[Config, Engine]) -> None:
+    alembic_config, engine = migration_db
+    command.upgrade(alembic_config, "head")
+    tables = set(inspect(engine).get_table_names())
+    columns = {column["name"] for column in inspect(engine).get_columns("registrations")}
+
+    command.downgrade(alembic_config, "d07c855cf126")
+
+    assert "event_ticket_types" in tables
+    assert {"ticket_type_id", "ticket_price"} <= columns
+    assert "event_ticket_types" not in set(inspect(engine).get_table_names())
+    assert not {"ticket_type_id", "ticket_price"} & {
+        column["name"] for column in inspect(engine).get_columns("registrations")
+    }
+
+
+def test_starter_events_get_their_ticket_types(migration_db: tuple[Config, Engine]) -> None:
+    alembic_config, engine = migration_db
+    command.upgrade(alembic_config, "d07c855cf126")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO venues (id, name, location, capacity, amenities, hourly_rate, is_active) "
+                "VALUES (1, 'Hall', 'Somewhere, Pune, Maharashtra', 2000, '[]', 0, 1)"
+            )
+        )
+        for event_id, title, capacity, status in (
+            (1, "Cloud Native Day", 150, "scheduled"),
+            (2, "Our Own Meetup", 100, "scheduled"),
+            (3, "Data Science Bootcamp", 200, "cancelled"),
+        ):
+            connection.execute(
+                text(
+                    "INSERT INTO events (id, title, description, venue_id, start_time, end_time, "
+                    "capacity, status, category, organizer, created_at, updated_at) VALUES "
+                    "(:id, :title, '', 1, '2027-01-15 10:00:00', '2027-01-15 14:00:00', :capacity, "
+                    ":status, 'general', 'Team', '2027-01-01 00:00:00', '2027-01-01 00:00:00')"
+                ),
+                {"id": event_id, "title": title, "capacity": capacity, "status": status},
+            )
+
+    command.upgrade(alembic_config, "a3f9c1d2e8b4")
+    with engine.connect() as connection:
+        tickets = connection.execute(
+            text("SELECT event_id, name, price, seats FROM event_ticket_types ORDER BY price")
+        ).all()
+
+    # Only the scheduled sample event gets tickets, and no more seats than it has.
+    assert [tuple(ticket) for ticket in tickets] == [
+        (1, "Early bird", 799, 150),
+        (1, "Standard", 1199, None),
+    ]
 
 
 def test_migrations_match_the_models(migration_db: tuple[Config, Engine]) -> None:

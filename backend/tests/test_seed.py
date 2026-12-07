@@ -13,7 +13,14 @@ from sqlalchemy.orm import Session
 
 from core import security
 from core.security import verify_password
-from database.seed import SEED_EVENTS, SEED_IMAGE_BASE_URL, SeedSummary, seed_admin, seed_database
+from database.seed import (
+    SEED_EVENTS,
+    SEED_IMAGE_BASE_URL,
+    SEED_TICKET_TYPES,
+    SeedSummary,
+    seed_admin,
+    seed_database,
+)
 from models import Event, User, UserRole, Venue
 from tests.factories import make_event, make_venue
 
@@ -136,6 +143,22 @@ def test_seeded_events_mention_no_prices() -> None:
         text = f"{event['title']} {event['description']}".lower()
         assert not money_words & set(re.findall(r"[a-z]+", text)), event["title"]
         assert "₹" not in text
+
+
+def test_some_seeded_events_have_ticket_types_and_the_rest_are_free(db_session: Session) -> None:
+    seed_database(db_session, now=SEED_TIME)
+
+    events = db_session.scalars(select(Event)).all()
+    with_tickets = {event.title: event for event in events if event.ticket_types}
+
+    assert set(with_tickets) == set(SEED_TICKET_TYPES)
+    assert len(events) - len(with_tickets) >= 10
+    for event in with_tickets.values():
+        for ticket in event.ticket_types:
+            assert ticket.price >= 0
+            assert ticket.seats is None or ticket.seats <= event.capacity
+    summit = [(t.name, t.price) for t in with_tickets["AI Builders Summit"].ticket_types]
+    assert summit == [("Student", 499), ("Delegate", 1499), ("VIP", 4999)]
 
 
 def test_seeded_events_have_a_picture_in_the_r2_bucket(db_session: Session) -> None:

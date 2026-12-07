@@ -7,13 +7,14 @@ import { EventItem, RegistrationItem } from "../../types";
 import { useAuth } from "../../context/AuthContext";
 import { announceDataChanged } from "../../services/apiClient";
 import { cancelRegistration, getRegistrationForEvent, registerForEvent } from "../../services/registrationService";
-import { isOpen, seatsLabel } from "../../lib/format";
+import { isOpen, priceLabel, seatsLabel } from "../../lib/format";
 import { useLoad } from "../../lib/useLoad";
 
 /**
  * The registration box on an event page. Anyone can see how many seats are left.
  * A visitor who is not logged in is sent to log in or sign up first, and comes
- * straight back to this event afterwards. Registration is free: one seat per account.
+ * straight back to this event afterwards. One seat per account. When the event has
+ * ticket types, the visitor picks one; otherwise registration is free.
  */
 export default function RegistrationPanel({ event }: { event: EventItem }) {
   const { user, ready } = useAuth();
@@ -24,16 +25,22 @@ export default function RegistrationPanel({ event }: { event: EventItem }) {
   const [justCancelled, setJustCancelled] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [picked, setPicked] = useState<string | null>(null);
 
   const registration = existing.data;
   const seats = seatsLabel(event);
   const returnTo = encodeURIComponent(`/events/${event.id}`);
+  const tickets = event.ticketTypes;
+  // The visitor's choice, or else the first ticket that is still available.
+  const chosen =
+    tickets.find((ticket) => ticket.id === picked && ticket.seatsLeft > 0) ?? tickets.find((ticket) => ticket.seatsLeft > 0);
+  const soldOut = tickets.length > 0 && !chosen;
 
   const handleRegister = async () => {
     setBusy(true);
     setError("");
     try {
-      await registerForEvent(event.id);
+      await registerForEvent(event.id, chosen?.id);
       setJustCancelled(false);
       // Loads the registration above and the seat count on the page again.
       announceDataChanged();
@@ -65,7 +72,51 @@ export default function RegistrationPanel({ event }: { event: EventItem }) {
         <p className="font-display text-2xl font-semibold">Registration</p>
         <p className={`num text-[15px] ${seats.tone === "warn" ? "font-semibold text-warn" : "text-ink-2"}`}>{seats.text}</p>
       </div>
-      <p className="mt-1 text-[15px] text-ink-3">Free to register, one seat per account</p>
+      <p className="mt-1 text-[15px] text-ink-3">
+        {tickets.length === 0 ? "Free to register, one seat per account" : "Pick a ticket, one per account. The site takes no payments."}
+      </p>
+
+      {tickets.length > 0 && !registration && isOpen(event) && (
+        <fieldset className="mt-5">
+          <legend className="sr-only">Ticket</legend>
+          <div className="space-y-2">
+            {tickets.map((ticket) => {
+              const gone = ticket.seatsLeft === 0;
+              const selected = chosen?.id === ticket.id;
+              return (
+                <label
+                  key={ticket.id}
+                  className={`flex cursor-pointer gap-3 rounded-panel border p-3 transition-colors ${
+                    gone ? "cursor-not-allowed border-line opacity-60" : selected ? "border-ink bg-paper" : "border-line hover:border-ink-3"
+                  }`}
+                >
+                  <input
+                    type="radio"
+                    name={`ticket-${event.id}`}
+                    value={ticket.id}
+                    checked={selected}
+                    disabled={gone}
+                    onChange={() => setPicked(ticket.id)}
+                    className="mt-1 accent-[var(--color-ink)]"
+                  />
+                  <span className="min-w-0 flex-1">
+                    <span className="flex items-baseline justify-between gap-3">
+                      <span className="font-semibold">{ticket.name}</span>
+                      <span className="num font-semibold">{priceLabel(ticket.price)}</span>
+                    </span>
+                    {ticket.description && <span className="mt-0.5 block text-sm text-ink-2">{ticket.description}</span>}
+                    {(gone || ticket.seats !== undefined) && (
+                      <span className="num mt-0.5 block text-sm text-ink-3">
+                        {gone ? "Sold out" : `${ticket.seatsLeft.toLocaleString("en-IN")} left`}
+                      </span>
+                    )}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
       <div className="mt-6 border-t border-line pt-6">
         {!ready || existing.loading ? (
@@ -84,6 +135,14 @@ export default function RegistrationPanel({ event }: { event: EventItem }) {
                 <dt className="text-ink-3">Name</dt>
                 <dd className="text-right">{user?.name}</dd>
               </div>
+              {registration.ticketPrice !== undefined && (
+                <div className="flex justify-between gap-4">
+                  <dt className="text-ink-3">Ticket</dt>
+                  <dd className="num text-right">
+                    {registration.ticketType}, {priceLabel(registration.ticketPrice)}
+                  </dd>
+                </div>
+              )}
             </dl>
             <Link href="/registrations" className="btn btn-primary btn-block mt-6">View my registrations</Link>
             {event.status === "UPCOMING" &&
@@ -106,13 +165,15 @@ export default function RegistrationPanel({ event }: { event: EventItem }) {
               ))}
             <p className="field-error" role="alert">{error}</p>
           </div>
-        ) : !isOpen(event) ? (
+        ) : !isOpen(event) || soldOut ? (
           <p className="text-ink-2">
             {event.status === "CANCELLED"
               ? "This event was cancelled by the host."
               : event.status === "COMPLETED"
                 ? "This event has ended."
-                : "Every seat for this event is taken."}{" "}
+                : soldOut && event.seatsLeft > 0
+                  ? "Every ticket for this event is sold out."
+                  : "Every seat for this event is taken."}{" "}
             <Link href="/events" className="link">See other events</Link>
           </p>
         ) : user ? (
@@ -121,7 +182,11 @@ export default function RegistrationPanel({ event }: { event: EventItem }) {
               Registering as <span className="font-semibold text-ink">{user.name}</span> ({user.email})
             </p>
             <button type="button" onClick={handleRegister} disabled={busy} className="btn btn-primary btn-block mt-4">
-              {busy ? "Registering…" : "Register for this event"}
+              {busy
+                ? "Registering…"
+                : chosen
+                  ? `Register with ${chosen.name}${chosen.price > 0 ? ` (${priceLabel(chosen.price)})` : ""}`
+                  : "Register for this event"}
             </button>
             <p className="field-error" role="alert">{error}</p>
             {justCancelled && <p className="text-sm text-ink-3">Your earlier registration was cancelled.</p>}

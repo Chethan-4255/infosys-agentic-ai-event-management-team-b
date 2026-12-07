@@ -67,6 +67,7 @@ def registration_to_dict(registration: Registration) -> dict[str, Any]:
         "participant_name": registration.participant_name,
         "participant_email": registration.participant_email,
         "ticket_type": registration.ticket_type,
+        "ticket_price": registration.ticket_price,
         "status": registration.status,
         "registered_at": _format(registration.registered_at),
         "cancelled_at": _format(cancelled_at) if cancelled_at else None,

@@ -23,10 +23,11 @@ def test_register_confirms_a_seat_and_reduces_availability(db_session: Session) 
     event = make_event(db_session, make_venue(db_session), capacity=40)
     db_session.commit()
 
-    registration = register_user_for_event(db_session, user, event.id, ticket_type="vip")
+    registration = register_user_for_event(db_session, user, event.id)
 
     assert registration.status == RegistrationStatus.CONFIRMED.value
-    assert registration.ticket_type == "vip"
+    assert registration.ticket_type == "standard"
+    assert registration.ticket_price is None
     assert registration.participant_email == "user@example.com"
     assert registration.event_title == "Python AI Workshop"
     assert get_event(db_session, event.id).available_seats == 39
@@ -102,7 +103,7 @@ def test_register_rejects_an_unknown_event_or_ticket_type(db_session: Session) -
 
     with pytest.raises(NotFoundError, match="Event 99 not found"):
         register_user_for_event(db_session, user, 99)
-    with pytest.raises(InvalidInputError, match="Unknown ticket type 'platinum'"):
+    with pytest.raises(InvalidInputError, match="has no ticket types"):
         register_user_for_event(db_session, user, event.id, ticket_type="platinum")
 
 

@@ -1,13 +1,46 @@
 "use client";
 
 import { useState } from "react";
+import { Plus, Trash2 } from "lucide-react";
 import Photo from "../ui/Photo";
 import { createEvent, updateEvent } from "../../services/eventService";
 import { PreparedImage, fileSizeLabel, prepareImage, uploadEventImage } from "../../services/imageService";
 import { categoryLabel } from "../../lib/format";
-import { EventItem, VenueItem } from "../../types";
+import { EventItem, TicketTypeInput, TicketTypeItem, VenueItem } from "../../types";
 
 const CATEGORIES = ["hackathon", "ai-ml", "ideathon", "competition", "workshop", "conference"];
+/** Select value for a type the host writes in themselves. */
+const OTHER = "__other";
+const MAX_TICKET_TYPES = 10;
+
+/** One ticket type as the form edits it: numbers stay text until the form is sent. */
+interface TicketRow {
+  key: string;
+  id?: string;
+  name: string;
+  price: string;
+  seats: string;
+  description: string;
+  /** People holding this ticket already. They keep it, so it cannot be removed. */
+  registered: number;
+}
+
+let nextRowKey = 0;
+const newRowKey = () => `ticket-${++nextRowKey}`;
+
+function ticketRows(tickets: TicketTypeItem[] = []): TicketRow[] {
+  return tickets.map((ticket) => ({
+    key: newRowKey(),
+    id: ticket.id,
+    name: ticket.name,
+    price: String(ticket.price),
+    seats: ticket.seats ? String(ticket.seats) : "",
+    description: ticket.description,
+    registered: ticket.registered,
+  }));
+}
+
+const emptyRow = (): TicketRow => ({ key: newRowKey(), name: "", price: "0", seats: "", description: "", registered: 0 });
 
 const two = (n: number) => String(n).padStart(2, "0");
 /** The parts of an ISO timestamp that the date and time inputs need, in the host's time zone. */
@@ -25,6 +58,7 @@ function startingValues(event?: EventItem) {
       title: "",
       description: "",
       category: "hackathon",
+      customCategory: "",
       organizer: "",
       startDate: "",
       start: "10:00",
@@ -36,10 +70,12 @@ function startingValues(event?: EventItem) {
   }
   const start = inputParts(event.startTime);
   const end = inputParts(event.endTime);
+  const known = CATEGORIES.includes(event.category);
   return {
     title: event.title,
     description: event.description,
-    category: event.category,
+    category: known ? event.category : OTHER,
+    customCategory: known ? "" : event.category,
     organizer: event.organizer,
     startDate: start.date,
     start: start.time,
@@ -68,6 +104,7 @@ export default function EventForm({
   onDiscard?: () => void;
 }) {
   const [values, setValues] = useState<Values>(() => startingValues(event));
+  const [tickets, setTickets] = useState<TicketRow[]>(() => ticketRows(event?.ticketTypes));
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [image, setImage] = useState<PreparedImage | null>(null);
   const [imageBusy, setImageBusy] = useState(false);
@@ -84,6 +121,40 @@ export default function EventForm({
       // A one-day event ends on the day it starts, so the end date follows the start date.
       ...(field === "startDate" && (!previous.endDate || previous.endDate === previous.startDate) ? { endDate: value } : {}),
     }));
+  };
+
+  const changeTicket = (key: string, field: "name" | "price" | "seats" | "description", value: string) => {
+    setSaved(false);
+    setTickets((rows) => rows.map((row) => (row.key === key ? { ...row, [field]: value } : row)));
+  };
+  const addTicket = () => {
+    setSaved(false);
+    setTickets((rows) => [...rows, emptyRow()]);
+  };
+  const removeTicket = (key: string) => {
+    setSaved(false);
+    setTickets((rows) => rows.filter((row) => row.key !== key));
+  };
+
+  /** The ticket types to send, and an error for each row that needs fixing. */
+  const checkTickets = (seats: number) => {
+    const rowErrors: Record<string, string> = {};
+    const names = new Set<string>();
+    const input: TicketTypeInput[] = [];
+    for (const row of tickets) {
+      const name = row.name.trim().replace(/\s+/g, " ");
+      const price = Number(row.price || "0");
+      const rowSeats = row.seats.trim() ? Number(row.seats) : undefined;
+      if (!name) rowErrors[row.key] = "Give this ticket a name, such as VIP.";
+      else if (names.has(name.toLowerCase())) rowErrors[row.key] = "Two tickets have this name.";
+      else if (!Number.isInteger(price) || price < 0) rowErrors[row.key] = "Enter the price in whole rupees, 0 for free.";
+      else if (rowSeats !== undefined && (!Number.isInteger(rowSeats) || rowSeats < 1)) rowErrors[row.key] = "Seats must be a whole number, 1 or more, or left empty.";
+      else if (rowSeats !== undefined && Number.isInteger(seats) && rowSeats > seats) rowErrors[row.key] = `The event has only ${seats.toLocaleString("en-IN")} seats.`;
+      else if (rowSeats !== undefined && rowSeats < row.registered) rowErrors[row.key] = `${row.registered} people already hold this ticket.`;
+      names.add(name.toLowerCase());
+      input.push({ id: row.id, name, price, seats: rowSeats, description: row.description.trim() });
+    }
+    return { rowErrors, input };
   };
 
   const handlePicture = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -114,12 +185,16 @@ export default function EventForm({
     const end = new Date(`${values.endDate || values.startDate}T${values.end}`);
     const found: Record<string, string> = {};
     if (!values.title.trim()) found.title = "Give the event a title.";
+    const category = values.category === OTHER ? values.customCategory.trim() : values.category;
+    if (!category) found.category = "Write the type of event, such as Meetup.";
     if (!values.startDate) found.date = "Pick the day the event starts.";
     if (!values.start || !values.end) found.time = "Enter when the event starts and ends.";
     else if (values.startDate && end <= start) found.time = "The end must be after the start.";
     if (!values.venueId) found.venue = "Choose a venue.";
     if (!Number.isInteger(seats) || seats < 1) found.seats = "Enter a whole number of seats, 1 or more.";
     else if (venue && seats > venue.capacity) found.seats = `This venue holds ${venue.capacity.toLocaleString("en-IN")} people at most.`;
+    const ticketCheck = checkTickets(seats);
+    Object.assign(found, ticketCheck.rowErrors);
     setErrors(found);
     if (Object.keys(found).length > 0) return;
 
@@ -137,16 +212,19 @@ export default function EventForm({
       const input = {
         title: values.title.trim(),
         description: values.description.trim(),
-        category: values.category,
+        category,
         organizer: values.organizer.trim() || undefined,
         venueId: values.venueId,
         startTime: start.toISOString(),
         endTime: end.toISOString(),
         capacity: seats,
         imageUrl,
+        ticketTypes: ticketCheck.input,
       };
       const result = event ? await updateEvent(event.id, input) : await createEvent(input);
       setImage(null);
+      // New ticket types now have ids, so saving again changes them instead of adding them twice.
+      setTickets(ticketRows(result.ticketTypes));
       setSaved(true);
       onSaved(result);
     } catch (error) {
@@ -171,9 +249,22 @@ export default function EventForm({
         <div>
           <label htmlFor="ev-category" className="label">Type</label>
           <select id="ev-category" value={values.category} onChange={set("category")} className="field">
-            {[...new Set([...CATEGORIES, values.category])].map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+            {CATEGORIES.map((c) => <option key={c} value={c}>{categoryLabel(c)}</option>)}
+            <option value={OTHER}>Other…</option>
           </select>
-          <p className="field-error" />
+          {values.category === OTHER && (
+            <input
+              id="ev-custom-category"
+              value={values.customCategory}
+              onChange={set("customCategory")}
+              maxLength={50}
+              placeholder="Write the type, such as Meetup"
+              aria-label="Type of event"
+              aria-invalid={Boolean(errors.category)}
+              className="field mt-2"
+            />
+          )}
+          <p className="field-error">{errors.category}</p>
         </div>
         <div>
           <label htmlFor="ev-organizer" className="label">Organised by</label>
@@ -252,6 +343,96 @@ export default function EventForm({
           </div>
         </div>
       </div>
+
+      <fieldset className="mt-2 border-t border-line pt-5">
+        <legend className="text-lg font-medium">Tickets</legend>
+        <p className="hint mt-1">
+          {tickets.length === 0
+            ? "No ticket types, so the event is free. Add some to offer tickets such as Standard and VIP, each with its own price."
+            : "Attendees pick one of these when they register. Leave Seats empty to let a ticket share the event's seats."}
+        </p>
+        <ul className="mt-3 space-y-3">
+          {tickets.map((row, index) => (
+            <li key={row.key} className="@container rounded-panel border border-line p-4">
+              {/* Sized by the card, not the window: the form is narrow next to the side column. */}
+              <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] gap-x-3 gap-y-3 @lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+                <div className="col-span-3 @lg:col-span-1">
+                  <label htmlFor={`${row.key}-name`} className="label">Ticket name</label>
+                  <input
+                    id={`${row.key}-name`}
+                    value={row.name}
+                    onChange={(e) => changeTicket(row.key, "name", e.target.value)}
+                    maxLength={60}
+                    placeholder={index === 0 ? "Standard" : "VIP"}
+                    aria-invalid={Boolean(errors[row.key])}
+                    className="field"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${row.key}-price`} className="label">Price (₹)</label>
+                  <input
+                    id={`${row.key}-price`}
+                    type="number"
+                    min={0}
+                    step={1}
+                    inputMode="numeric"
+                    value={row.price}
+                    onChange={(e) => changeTicket(row.key, "price", e.target.value)}
+                    className="field num"
+                  />
+                </div>
+                <div>
+                  <label htmlFor={`${row.key}-seats`} className="label">Seats</label>
+                  <input
+                    id={`${row.key}-seats`}
+                    type="number"
+                    min={1}
+                    inputMode="numeric"
+                    value={row.seats}
+                    onChange={(e) => changeTicket(row.key, "seats", e.target.value)}
+                    placeholder="Any"
+                    className="field num"
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={() => removeTicket(row.key)}
+                    disabled={row.registered > 0}
+                    title={row.registered > 0 ? "People hold this ticket, so it cannot be removed" : undefined}
+                    aria-label={`Remove the ${row.name.trim() || `ticket ${index + 1}`} ticket`}
+                    className="btn btn-secondary h-11"
+                  >
+                    <Trash2 className="h-4 w-4" aria-hidden />
+                  </button>
+                </div>
+                <div className="col-span-3 @lg:col-span-4">
+                  <label htmlFor={`${row.key}-description`} className="label">What it includes (optional)</label>
+                  <input
+                    id={`${row.key}-description`}
+                    value={row.description}
+                    onChange={(e) => changeTicket(row.key, "description", e.target.value)}
+                    maxLength={300}
+                    placeholder="For example a front-row seat and lunch"
+                    className="field"
+                  />
+                </div>
+              </div>
+              {(errors[row.key] || row.registered > 0) && (
+                <p className={errors[row.key] ? "field-error" : "hint num mt-2"}>
+                  {errors[row.key] || `${row.registered.toLocaleString("en-IN")} registered with this ticket`}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+        {tickets.length < MAX_TICKET_TYPES && (
+          <button type="button" onClick={addTicket} className="btn btn-secondary btn-sm mt-3">
+            <Plus className="h-4 w-4" aria-hidden /> Add ticket type
+          </button>
+        )}
+      </fieldset>
+
       <p className="field-error" role="alert">{errors.form}</p>
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <button type="submit" disabled={imageBusy || saving} className="btn btn-primary">

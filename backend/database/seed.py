@@ -24,7 +24,7 @@ from sqlalchemy.orm import Session
 from core.security import hash_password
 from database.session import session_scope
 from database.types import utc_now
-from models import Event, User, UserRole, Venue
+from models import Event, EventTicketType, User, UserRole, Venue
 from observability.logger import get_logger
 
 logger = get_logger("database.seed")
@@ -473,6 +473,37 @@ SEED_EVENTS: list[dict[str, Any]] = [
 ]
 
 
+# Ticket types for some of the sample events, by event title, so the site shows both
+# free events and events with priced tickets. Prices are whole rupees. The same list
+# is added to existing databases by migration a3f9c1d2e8b4.
+SEED_TICKET_TYPES: dict[str, list[dict[str, Any]]] = {
+    "AI Builders Summit": [
+        {"name": "Student", "price": 499, "seats": 300, "description": "Show a valid student ID at check-in."},
+        {"name": "Delegate", "price": 1499, "seats": None, "description": "All talks and the expo floor."},
+        {"name": "VIP", "price": 4999, "seats": 50, "description": "Front-row seat and lunch with the speakers."},
+    ],
+    "Cloud Native Day": [
+        {"name": "Early bird", "price": 799, "seats": 200, "description": "Same access as Standard, for the first 200."},
+        {"name": "Standard", "price": 1199, "seats": None, "description": "All talks and hands-on labs."},
+    ],
+    "Data Science Bootcamp": [
+        {"name": "Student", "price": 399, "seats": 80, "description": "Show a valid student ID at check-in."},
+        {"name": "Professional", "price": 999, "seats": None, "description": "Course material and a certificate."},
+    ],
+    "On-Device AI for Mobile Workshop": [
+        {"name": "Workshop pass", "price": 599, "seats": None, "description": "Lab seat with a test phone."},
+    ],
+    "Founders Pitch Day": [
+        {"name": "Audience", "price": 0, "seats": None, "description": "Watch the pitches and network."},
+        {"name": "Startup pitch slot", "price": 2000, "seats": 20, "description": "One five-minute pitch for a startup team."},
+    ],
+    "Makers Hardware Hackathon": [
+        {"name": "Participant", "price": 0, "seats": None, "description": "Bring your own parts and tools."},
+        {"name": "Participant with kit", "price": 1500, "seats": 100, "description": "Includes a starter kit you keep."},
+    ],
+}
+
+
 @dataclass(frozen=True)
 class SeedSummary:
     """How many rows one seeding run added."""
@@ -517,6 +548,9 @@ def seed_events(session: Session, now: datetime | None = None) -> int:
                 category=data["category"],
                 organizer=data["organizer"],
                 image_url=data.get("image_url"),
+                ticket_types=[
+                    EventTicketType(**ticket) for ticket in SEED_TICKET_TYPES.get(data["title"], [])
+                ],
             )
         )
         created += 1

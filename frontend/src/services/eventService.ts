@@ -1,4 +1,4 @@
-import { EventInput, EventItem, Participant, VenueInput, VenueItem } from "../types";
+import { EventInput, EventItem, Participant, TicketTypeItem, VenueInput, VenueItem } from "../types";
 import { shortDate } from "../lib/format";
 import { ApiError, apiFetch } from "./apiClient";
 
@@ -17,6 +17,30 @@ export interface ApiEvent {
   organizer: string;
   image_url: string | null;
   available_seats: number;
+  /** Missing in chats saved before events had ticket types. */
+  ticket_types?: ApiTicketType[];
+}
+
+interface ApiTicketType {
+  id: number;
+  name: string;
+  price: number;
+  seats: number | null;
+  description: string;
+  registered: number;
+  seats_left: number;
+}
+
+function toTicketType(ticket: ApiTicketType): TicketTypeItem {
+  return {
+    id: String(ticket.id),
+    name: ticket.name,
+    price: ticket.price,
+    seats: ticket.seats ?? undefined,
+    description: ticket.description,
+    registered: ticket.registered,
+    seatsLeft: ticket.seats_left,
+  };
 }
 
 interface ApiVenue {
@@ -68,6 +92,7 @@ export function toEvent(event: ApiEvent): EventItem {
     totalSeats: event.capacity,
     status: event.status === "cancelled" ? "CANCELLED" : ended ? "COMPLETED" : "UPCOMING",
     imageUrl: event.image_url ?? undefined,
+    ticketTypes: (event.ticket_types ?? []).map(toTicketType),
   };
 }
 
@@ -132,6 +157,13 @@ function toBody(input: EventInput) {
     capacity: input.capacity,
     ...(input.organizer ? { organizer: input.organizer } : {}),
     ...(input.imageUrl ? { image_url: input.imageUrl } : {}),
+    ticket_types: input.ticketTypes.map((ticket) => ({
+      ...(ticket.id ? { id: Number(ticket.id) } : {}),
+      name: ticket.name,
+      price: ticket.price,
+      seats: ticket.seats ?? null,
+      description: ticket.description,
+    })),
   };
 }
 
@@ -154,6 +186,8 @@ interface ApiParticipant {
   participant_email: string;
   status: string;
   registered_at: string;
+  ticket_type: string;
+  ticket_price: number | null;
 }
 
 /** Everyone who registered for an event, newest first. Hosts only. */
@@ -166,6 +200,8 @@ export async function getEventParticipants(eventId: string): Promise<Participant
       email: row.participant_email,
       status: row.status === "cancelled" ? ("CANCELLED" as const) : ("CONFIRMED" as const),
       registeredAt: row.registered_at,
+      ticketType: row.ticket_type,
+      ticketPrice: row.ticket_price ?? undefined,
     }))
     .sort((a, b) => b.registeredAt.localeCompare(a.registeredAt));
 }

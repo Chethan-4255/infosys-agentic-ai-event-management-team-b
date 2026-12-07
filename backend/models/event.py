@@ -14,6 +14,7 @@ from database.types import UTCDateTime, utc_now
 
 if TYPE_CHECKING:
     from models.registration import Registration
+    from models.ticket_type import EventTicketType
     from models.user import User
     from models.venue import Venue
 
@@ -64,6 +65,11 @@ class Event(Base):
     venue: Mapped[Venue] = relationship(back_populates="events")
     creator: Mapped[User | None] = relationship()
     registrations: Mapped[list[Registration]] = relationship(back_populates="event")
+    ticket_types: Mapped[list[EventTicketType]] = relationship(
+        back_populates="event",
+        cascade="all, delete-orphan",
+        order_by="(EventTicketType.price, EventTicketType.id)",
+    )
 
     @property
     def venue_name(self) -> str:

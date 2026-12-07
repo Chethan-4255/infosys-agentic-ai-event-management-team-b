@@ -7,7 +7,7 @@ import { DateBlock } from "../../../components/events/EventCard";
 import { useAuth } from "../../../context/AuthContext";
 import { announceDataChanged } from "../../../services/apiClient";
 import { cancelRegistration, getMyRegistrations } from "../../../services/registrationService";
-import { shortDate } from "../../../lib/format";
+import { priceLabel, shortDate } from "../../../lib/format";
 import { useLoad } from "../../../lib/useLoad";
 
 type Filter = "ALL" | "CONFIRMED" | "CANCELLED";
@@ -110,6 +110,7 @@ export default function RegistrationsPage() {
                     <p className="line-clamp-1 text-[15px] text-ink-2">{row.venue}</p>
                     <p className="num mt-1 text-sm text-ink-3">
                       Registration no. {row.id} · registered {shortDate(row.registeredAt)}
+                      {row.ticketPrice !== undefined && ` · ${row.ticketType}, ${priceLabel(row.ticketPrice)}`}
                     </p>
                   </div>
                 </div>

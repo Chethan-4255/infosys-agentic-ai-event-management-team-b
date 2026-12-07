@@ -11,14 +11,74 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, joinedload
 
 from database.types import utc_now
-from models import Event, EventStatus, Registration, RegistrationStatus, TicketType, User
+from models import (
+    DEFAULT_TICKET_TYPE,
+    Event,
+    EventStatus,
+    EventTicketType,
+    Registration,
+    RegistrationStatus,
+    User,
+)
 from observability.logger import get_logger
-from services.event_service import count_confirmed_registrations, get_event
+from services.event_service import (
+    count_confirmed_registrations,
+    count_ticket_type_registrations,
+    get_event,
+)
 from services.exceptions import ConflictError, InvalidInputError, NotFoundError
 
 logger = get_logger("services.registrations")
 
-TICKET_TYPES = {ticket.value for ticket in TicketType}
+
+
+def _ticket_choices(event: Event) -> str:
+    """"Standard (free), VIP (₹999)" for an error message."""
+    return ", ".join(
+        f"{ticket.name} ({'free' if ticket.price == 0 else f'₹{ticket.price:,}'})"
+        for ticket in event.ticket_types
+    )
+
+
+def _choose_ticket_type(
+    event: Event, ticket_type_id: int | None, ticket_type: str | None
+) -> EventTicketType | None:
+    """Return the ticket type the person asked for, or None on an event without any.
+
+    An event with one ticket type uses it when none is named.
+
+    Raises:
+        InvalidInputError: the ticket type is not one of the event's, or the event has
+            several and none was named.
+    """
+    name = (ticket_type or "").strip()
+    if not event.ticket_types:
+        if ticket_type_id is not None or (name and name.lower() != DEFAULT_TICKET_TYPE):
+            raise InvalidInputError(
+                f"Event '{event.title}' has no ticket types; register without choosing one."
+            )
+        return None
+    if ticket_type_id is not None:
+        for ticket in event.ticket_types:
+            if ticket.id == ticket_type_id:
+                return ticket
+        raise InvalidInputError(
+            f"Unknown ticket type {ticket_type_id} for event '{event.title}'. "
+            f"Choose one of: {_ticket_choices(event)}."
+        )
+    if name:
+        for ticket in event.ticket_types:
+            if ticket.name.lower() == name.lower():
+                return ticket
+        raise InvalidInputError(
+            f"Unknown ticket type '{name}' for event '{event.title}'. "
+            f"Choose one of: {_ticket_choices(event)}."
+        )
+    if len(event.ticket_types) == 1:
+        return event.ticket_types[0]
+    raise InvalidInputError(
+        f"Event '{event.title}' has several ticket types. Choose one of: {_ticket_choices(event)}."
+    )
 
 
 def _find_active_registration(session: Session, user_id: int, event_id: int) -> Registration | None:
@@ -36,23 +96,22 @@ def register_user_for_event(
     session: Session,
     user: User,
     event_id: int,
-    ticket_type: str = TicketType.STANDARD.value,
+    ticket_type: str | None = None,
+    ticket_type_id: int | None = None,
 ) -> Registration:
     """Register a user for a scheduled event that still has a free seat.
 
-    The event row is locked until the transaction ends, so two people cannot take
-    the last seat at the same moment.
+    When the event has ticket types, the person takes one of them, chosen by id or
+    by name. The event row is locked until the transaction ends, so two people
+    cannot take the last seat, or the last ticket of a type, at the same moment.
 
     Raises:
         NotFoundError: the event does not exist.
-        InvalidInputError: the ticket type is not one of the allowed values.
-        ConflictError: the event is not scheduled, is full, or the user is already registered.
+        InvalidInputError: the ticket type is not one of the event's, or none was chosen
+            on an event with several.
+        ConflictError: the event is not scheduled, is full, the ticket type is sold out,
+            or the user is already registered.
     """
-    if ticket_type not in TICKET_TYPES:
-        raise InvalidInputError(
-            f"Unknown ticket type '{ticket_type}'. Choose one of: {', '.join(sorted(TICKET_TYPES))}."
-        )
-
     event = session.scalars(select(Event).where(Event.id == event_id).with_for_update()).first()
     if event is None:
         raise NotFoundError(f"Event {event_id} not found.")
@@ -68,12 +127,27 @@ def register_user_for_event(
             f"(registration_id={existing.id})."
         )
 
+    ticket = _choose_ticket_type(event, ticket_type_id, ticket_type)
+
     if count_confirmed_registrations(session, event.id) >= event.capacity:
         raise ConflictError(
             f"Event '{event.title}' is at full capacity ({event.capacity}/{event.capacity})."
         )
+    if ticket is not None and ticket.seats is not None:
+        held = count_ticket_type_registrations(session, event.id).get(ticket.id, 0)
+        if held >= ticket.seats:
+            raise ConflictError(
+                f"'{ticket.name}' tickets for '{event.title}' are sold out "
+                f"({ticket.seats}/{ticket.seats})."
+            )
 
-    registration = Registration(user_id=user.id, event_id=event.id, ticket_type=ticket_type)
+    registration = Registration(
+        user_id=user.id,
+        event_id=event.id,
+        ticket_type=ticket.name if ticket else DEFAULT_TICKET_TYPE,
+        ticket_type_id=ticket.id if ticket else None,
+        ticket_price=ticket.price if ticket else None,
+    )
     session.add(registration)
     try:
         session.commit()

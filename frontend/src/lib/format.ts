@@ -33,6 +33,21 @@ export function categoryLabel(category: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** "Free" or "₹1,499". */
+export function priceLabel(price: number): string {
+  return price === 0 ? "Free" : `₹${price.toLocaleString("en-IN")}`;
+}
+
+/** What an event costs, for a card: "Free", "₹499", or "From ₹199" when the tickets differ. */
+export function eventPriceLabel(event: EventItem): string {
+  const prices = event.ticketTypes.map((ticket) => ticket.price);
+  if (prices.length === 0) return "Free";
+  const lowest = Math.min(...prices);
+  const highest = Math.max(...prices);
+  if (lowest === highest) return priceLabel(lowest);
+  return lowest === 0 ? `Free to ${priceLabel(highest)}` : `From ${priceLabel(lowest)}`;
+}
+
 /** True while people can still register: the event is upcoming and has a free seat. */
 export function isOpen(event: EventItem): boolean {
   return event.status === "UPCOMING" && event.seatsLeft > 0;

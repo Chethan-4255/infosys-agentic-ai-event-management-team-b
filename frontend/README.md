@@ -5,7 +5,7 @@ Built with **Next.js 16 (App Router)**, **React 19**, **TypeScript** and **Tailw
 
 The site has two separate parts:
 
-- **The public site.** Anyone can browse events and venues without an account. A visitor is asked to log in or sign up only when they register for an event. Registration is free; there are no ticket prices or payments.
+- **The public site.** Anyone can browse events and venues without an account. A visitor is asked to log in or sign up only when they register for an event. Some events are free; others offer ticket types such as Standard or VIP, each with its own price, and the visitor picks one when registering. The site takes no payments.
 - **The host console**, under `/admin`. It has its own log in page and only accepts accounts with the `ADMIN` role. Hosts create, change and cancel events and manage users here.
 
 **The AI assistant** is on every page: a box near the top of the home page and a button in the bottom-right corner. It is an agent that runs tools (search events, check a venue, register, create an event) and every reply lists the tools it ran. See [The assistant](#the-assistant).

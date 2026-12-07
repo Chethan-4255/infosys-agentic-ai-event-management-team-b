@@ -12,7 +12,7 @@ Who a tool acts for:
 from __future__ import annotations
 
 import re
-from typing import Any, Literal
+from typing import Any
 
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -59,9 +59,13 @@ class RegisterParticipantInput(BaseModel):
             "Only an admin may give another account's email."
         ),
     )
-    ticket_type: Literal["standard", "vip", "speaker", "student"] = Field(
-        default="standard",
-        description="Ticket tier for the participant.",
+    ticket_type: str | None = Field(
+        default=None,
+        max_length=60,
+        description=(
+            "Name of one of the event's ticket types, such as 'VIP'. Needed only when the "
+            "event has more than one ticket type; leave empty otherwise."
+        ),
     )
 
     @field_validator("participant_email")
@@ -136,7 +140,7 @@ def register_participant(
     event_id: int,
     participant_name: str | None = None,
     participant_email: str | None = None,
-    ticket_type: Literal["standard", "vip", "speaker", "student"] = "standard",
+    ticket_type: str | None = None,
 ) -> dict[str, Any]:
     """Register a participant for a scheduled event if seats are available.
 
@@ -155,7 +159,7 @@ def register_participant(
             with session_scope() as session:
                 participant = _resolve_participant(session, actor, participant_email)
                 registration = registration_service.register_user_for_event(
-                    session, participant, event_id, ticket_type
+                    session, participant, event_id, ticket_type=ticket_type
                 )
                 event = event_service.get_event(session, event_id)
                 data = {

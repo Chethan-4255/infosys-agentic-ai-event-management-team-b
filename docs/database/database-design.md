@@ -51,11 +51,21 @@ erDiagram
         string status
         int created_by FK
     }
+    EVENT_TICKET_TYPES {
+        int id PK
+        int event_id FK
+        string name
+        int price
+        int seats
+        string description
+    }
     REGISTRATIONS {
         int id PK
         int user_id FK
         int event_id FK
+        int ticket_type_id FK
         string ticket_type
+        int ticket_price
         string status
         datetime registered_at
         datetime cancelled_at
@@ -110,6 +120,20 @@ erDiagram
 
 Events are never deleted. Cancelling sets `status` to `cancelled`, which keeps the history and frees the venue.
 
+### `event_ticket_types` — `models/ticket_type.py`
+
+| Column | Type | Notes |
+| :--- | :--- | :--- |
+| `id` | integer | Primary key |
+| `event_id` | integer | Foreign key to `events.id`. Deleted with the event |
+| `name` | varchar(60) | For example `VIP`. Unique per event, ignoring case (checked by the API) |
+| `price` | integer | Whole rupees, `0` or more. `0` is free |
+| `seats` | integer | Seats kept for this type, more than `0`. Null shares the event's seats |
+| `description` | varchar(300) | What the ticket includes |
+| `created_at` | timestamptz | UTC |
+
+An event with no rows here is free. The app takes no payments; the price is shown to attendees.
+
 ### `registrations` — `models/registration.py`
 
 | Column | Type | Notes |
@@ -117,7 +141,9 @@ Events are never deleted. Cancelling sets `status` to `cancelled`, which keeps t
 | `id` | integer | Primary key |
 | `user_id` | integer | Foreign key to `users.id`. Deleted with the user |
 | `event_id` | integer | Foreign key to `events.id` |
-| `ticket_type` | varchar(20) | `standard`, `vip`, `speaker`, or `student` |
+| `ticket_type_id` | integer | Foreign key to `event_ticket_types.id`, set to null if the ticket type is removed. Null on events without ticket types |
+| `ticket_type` | varchar(60) | The ticket type's name when the person registered; `standard` on events without ticket types |
+| `ticket_price` | integer | The price in rupees when the person registered; null on events without ticket types |
 | `status` | varchar(20) | `confirmed` or `cancelled` |
 | `registered_at` | timestamptz | UTC |
 | `cancelled_at` | timestamptz | Null while confirmed |

@@ -2,7 +2,7 @@ import Link from "next/link";
 import Photo from "../ui/Photo";
 import { DateBlock } from "../events/EventCard";
 import { EventItem } from "../../types";
-import { isOpen, seatsLabel, timeRange } from "../../lib/format";
+import { eventPriceLabel, isOpen, seatsLabel, timeRange } from "../../lib/format";
 
 /**
  * An event the assistant talked about, shown under its reply: the picture, title, date,
@@ -40,6 +40,7 @@ export default function ChatEventCard({
             }`}
           >
             {seats.text}
+            {event.status === "UPCOMING" && <span className="font-normal text-ink-2"> · {eventPriceLabel(event)}</span>}
           </p>
         </div>
       </Link>

@@ -12,11 +12,11 @@ from sqlalchemy.orm import Session
 
 from database.session import create_db_engine, get_db, session_scope
 from models import (
+    DEFAULT_TICKET_TYPE,
     Event,
     EventStatus,
     Registration,
     RegistrationStatus,
-    TicketType,
     User,
     UserRole,
     Venue,
@@ -46,7 +46,9 @@ def test_defaults_are_applied_on_insert(db_session: Session) -> None:
     assert event.category == "general"
     assert event.created_by is None
     assert registration.status == RegistrationStatus.CONFIRMED.value
-    assert registration.ticket_type == TicketType.STANDARD.value
+    assert registration.ticket_type == DEFAULT_TICKET_TYPE
+    assert registration.ticket_type_id is None
+    assert registration.ticket_price is None
     assert registration.cancelled_at is None
 
 

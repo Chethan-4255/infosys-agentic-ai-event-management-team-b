@@ -227,7 +227,6 @@ def test_register_and_cancel_participant(tools_db: Session) -> None:
             "event_id": ev["id"],
             "participant_name": "Alice Smith",
             "participant_email": "Alice@Example.com",
-            "ticket_type": "vip",
         }
     )
     assert reg1["success"] is True

@@ -38,6 +38,51 @@ def _clean_image_url(value: str | None) -> str | None:
     return cleaned
 
 
+MAX_TICKET_TYPES = 10
+MAX_TICKET_PRICE = 1_000_000
+
+
+class TicketTypeInput(BaseModel):
+    """One ticket type sent with an event. Send ``id`` to change an existing one."""
+
+    id: int | None = Field(default=None, ge=1, description="Existing ticket type to change.")
+    name: str = Field(..., min_length=1, max_length=60, description="For example 'VIP'.")
+    price: int = Field(
+        default=0, ge=0, le=MAX_TICKET_PRICE, description="Price in whole rupees; 0 is free."
+    )
+    seats: int | None = Field(
+        default=None,
+        ge=1,
+        description="Seats kept for this type. Leave out to share the event's seats.",
+    )
+    description: str = Field(default="", max_length=300, description="What the ticket includes.")
+
+    @field_validator("name")
+    @classmethod
+    def name_must_not_be_blank(cls, value: str) -> str:
+        return " ".join(_clean_required_text(value).split())
+
+    @field_validator("description")
+    @classmethod
+    def trim_description(cls, value: str) -> str:
+        return value.strip()
+
+
+def _check_ticket_types(ticket_types: list[TicketTypeInput] | None) -> None:
+    """Reject a list with too many ticket types or two with the same name."""
+    if not ticket_types:
+        return
+    if len(ticket_types) > MAX_TICKET_TYPES:
+        raise ValueError(f"An event can have at most {MAX_TICKET_TYPES} ticket types.")
+    names = [ticket.name.lower() for ticket in ticket_types]
+    duplicates = sorted({name for name in names if names.count(name) > 1})
+    if duplicates:
+        raise ValueError(f"Two ticket types share the name '{duplicates[0]}'.")
+    ids = [ticket.id for ticket in ticket_types if ticket.id is not None]
+    if len(ids) != len(set(ids)):
+        raise ValueError("The same ticket type id is sent twice.")
+
+
 class EventCreate(BaseModel):
     """Body of POST /api/events."""
 
@@ -53,6 +98,10 @@ class EventCreate(BaseModel):
         default=None,
         max_length=500,
         description="Cover image address, as returned by POST /api/uploads/images.",
+    )
+    ticket_types: list[TicketTypeInput] = Field(
+        default_factory=list,
+        description="Ticket types with their prices. Leave empty for a free event.",
     )
 
     @field_validator("title", "organizer")
@@ -75,6 +124,7 @@ class EventCreate(BaseModel):
     def normalize_category(cls, value: str) -> str:
         return value.strip().lower() or "general"
 
+
     @field_validator("start_time", "end_time")
     @classmethod
     def times_are_utc(cls, value: datetime) -> datetime:
@@ -84,6 +134,9 @@ class EventCreate(BaseModel):
     def end_must_be_after_start(self) -> "EventCreate":
         if self.end_time <= self.start_time:
             raise ValueError("end_time must be after start_time.")
+        if any(ticket.id is not None for ticket in self.ticket_types):
+            raise ValueError("A new event's ticket types cannot have an id.")
+        _check_ticket_types(self.ticket_types)
         return self
 
 
@@ -102,6 +155,14 @@ class EventUpdate(BaseModel):
         default=None,
         max_length=500,
         description="New cover image address. Send null or an empty string to remove the image.",
+    )
+    ticket_types: list[TicketTypeInput] | None = Field(
+        default=None,
+        description=(
+            "The event's full list of ticket types. Items with an id are changed, items "
+            "without one are added, and ticket types left out are removed. Leave the field "
+            "out to keep the ticket types as they are."
+        ),
     )
 
     @field_validator("title", "organizer")
@@ -129,6 +190,25 @@ class EventUpdate(BaseModel):
     def times_are_utc(cls, value: datetime | None) -> datetime | None:
         return None if value is None else as_utc(value)
 
+    @model_validator(mode="after")
+    def ticket_types_are_valid(self) -> "EventUpdate":
+        _check_ticket_types(self.ticket_types)
+        return self
+
+
+class TicketTypeRead(BaseModel):
+    """A ticket type as returned with its event."""
+
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    name: str
+    price: int = Field(..., description="Whole rupees; 0 is free.")
+    seats: int | None = Field(..., description="Seats kept for this type; null shares the event's.")
+    description: str
+    registered: int = Field(..., description="Confirmed registrations with this ticket type.")
+    seats_left: int = Field(..., description="Tickets of this type that can still be taken.")
+
 
 class EventRead(BaseModel):
     """An event as returned by the API, with its venue and seat counts."""
@@ -151,6 +231,7 @@ class EventRead(BaseModel):
     created_by: int | None
     confirmed_registrations: int
     available_seats: int
+    ticket_types: list[TicketTypeRead]
     created_at: datetime
     updated_at: datetime
 

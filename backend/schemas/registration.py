@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Literal
-
 from pydantic import BaseModel, ConfigDict, Field
-
-TicketTypeName = Literal["standard", "vip", "speaker", "student"]
 
 
 class RegistrationCreate(BaseModel):
-    """Optional body of POST /api/events/{id}/register."""
+    """Optional body of POST /api/events/{id}/register.
 
-    ticket_type: TicketTypeName = Field(default="standard", description="Ticket tier.")
+    Needed only when the event has more than one ticket type. Send the ticket type's
+    id, or its name.
+    """
+
+    ticket_type_id: int | None = Field(default=None, ge=1, description="Ticket type to take.")
+    ticket_type: str | None = Field(
+        default=None, max_length=60, description="Ticket type name, such as 'VIP'."
+    )
 
 
 class RegistrationRead(BaseModel):
@@ -29,6 +32,8 @@ class RegistrationRead(BaseModel):
     event_status: str
     venue_name: str
     ticket_type: str
+    ticket_type_id: int | None
+    ticket_price: int | None = Field(..., description="Price in rupees; null on a free event.")
     status: str
     registered_at: datetime
     cancelled_at: datetime | None
@@ -44,6 +49,7 @@ class ParticipantRead(BaseModel):
     participant_name: str
     participant_email: str
     ticket_type: str
+    ticket_price: int | None
     status: str
     registered_at: datetime
     cancelled_at: datetime | None

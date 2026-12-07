@@ -11,6 +11,30 @@ export interface User {
 
 export type EventStatus = "UPCOMING" | "COMPLETED" | "CANCELLED";
 
+/** One kind of ticket an event offers, such as "VIP" for ₹999. */
+export interface TicketTypeItem {
+  id: string;
+  name: string;
+  /** Whole rupees; 0 is free. */
+  price: number;
+  /** Seats kept for this type. Missing when it shares the event's seats. */
+  seats?: number;
+  description: string;
+  /** People holding this ticket now. */
+  registered: number;
+  /** Tickets of this type that can still be taken. */
+  seatsLeft: number;
+}
+
+/** A ticket type in the host's event form. `id` is set for one that already exists. */
+export interface TicketTypeInput {
+  id?: string;
+  name: string;
+  price: number;
+  seats?: number;
+  description: string;
+}
+
 export interface EventItem {
   id: string;
   title: string;
@@ -34,6 +58,8 @@ export interface EventItem {
   totalSeats: number;
   status: EventStatus;
   imageUrl?: string;
+  /** Cheapest first. Empty for a free event. */
+  ticketTypes: TicketTypeItem[];
 }
 
 export interface VenueItem {
@@ -70,6 +96,9 @@ export interface Participant {
   email: string;
   status: "CONFIRMED" | "CANCELLED";
   registeredAt: string;
+  ticketType: string;
+  /** Rupees, when the event had ticket types. */
+  ticketPrice?: number;
 }
 
 /** A policy document the assistant answers questions from. */
@@ -111,6 +140,7 @@ export interface EventInput {
   capacity: number;
   organizer?: string;
   imageUrl?: string;
+  ticketTypes: TicketTypeInput[];
 }
 
 export interface RegistrationItem {
@@ -125,6 +155,10 @@ export interface RegistrationItem {
   /** True once the event itself has ended or was cancelled by the host. */
   eventClosed: boolean;
   registeredAt: string;
+  /** Name of the ticket type, such as "VIP". "standard" on an event without ticket types. */
+  ticketType: string;
+  /** Price in rupees when they registered. Missing on an event without ticket types. */
+  ticketPrice?: number;
 }
 
 /** One tool the assistant ran while answering, as returned by POST /api/chat. */

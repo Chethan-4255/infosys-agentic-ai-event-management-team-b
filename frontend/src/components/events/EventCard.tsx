@@ -2,7 +2,7 @@ import Link from "next/link";
 import { MapPin } from "lucide-react";
 import Photo from "../ui/Photo";
 import { EventItem } from "../../types";
-import { categoryLabel, dateParts, seatsLabel } from "../../lib/format";
+import { categoryLabel, dateParts, eventPriceLabel, seatsLabel } from "../../lib/format";
 
 /** The date of an event as a small calendar block. Used on rows and where an event has no picture. */
 export function DateBlock({ date, muted = false }: { date: string; muted?: boolean }) {
@@ -77,7 +77,9 @@ export default function EventCard({ event }: { event: EventItem }) {
         </p>
 
         <div className="mt-auto flex items-center justify-between pt-5 text-[15px]">
-          <span className="font-semibold">{ended ? "Closed" : event.seatsLeft > 0 ? "Open to register" : "No seats left"}</span>
+          <span className="font-semibold">
+            {ended ? "Closed" : event.seatsLeft > 0 ? <span className="num">{eventPriceLabel(event)}</span> : "No seats left"}
+          </span>
           <span
             className={`num ${
               seats.tone === "warn" ? "font-semibold text-warn" : seats.tone === "muted" ? "text-ink-3" : "text-ink-2"

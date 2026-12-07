@@ -91,7 +91,8 @@ export default function HomePage() {
         <div className="lg:col-span-5">
           <h2 className="text-3xl sm:text-4xl">How registration works</h2>
           <p className="mt-4 max-w-[46ch] text-ink-2">
-            Registration is free: one seat per person per event, held in your name. You can cancel from your
+            One seat per person per event, held in your name. Some events are free; others offer tickets, such
+            as Standard or VIP, with the price shown on the event page. You can cancel from your
             registrations page, or by asking the assistant, any time before the event starts.
           </p>
         </div>

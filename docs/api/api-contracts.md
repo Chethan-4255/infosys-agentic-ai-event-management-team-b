@@ -190,12 +190,25 @@ Returns the `user` object shown above for the token's owner.
   "created_by": 1,
   "confirmed_registrations": 12,
   "available_seats": 108,
+  "ticket_types": [
+    {
+      "id": 4,
+      "name": "Workshop pass",
+      "price": 599,
+      "seats": null,
+      "description": "Lab seat with a test phone.",
+      "registered": 12,
+      "seats_left": 108
+    }
+  ],
   "created_at": "2027-01-10T09:00:00Z",
   "updated_at": "2027-01-10T09:00:00Z"
 }
 ```
 
-`status` is `scheduled`, `cancelled`, or `completed`. `image_url` is `null` when the event has no image. `category` is free text stored in lower case; the seed data uses `hackathon`, `ai-ml`, `ideathon`, `competition`, `workshop`, and `conference`. Events have no price: people register, they do not buy tickets.
+`status` is `scheduled`, `cancelled`, or `completed`. `image_url` is `null` when the event has no image. `category` is free text stored in lower case; the seed data uses `hackathon`, `ai-ml`, `ideathon`, `competition`, `workshop`, and `conference`. An event is free when `ticket_types` is empty. Otherwise each ticket type has a `price` in whole rupees (`0` is free) and, optionally, its own `seats`; `null` seats means it shares the event's seats. `seats_left` is limited by both. Ticket types are listed cheapest first. The app records registrations only and takes no payments.
+
+`POST /api/events` accepts an optional `ticket_types` list of `{"name", "price", "seats", "description"}`. `PUT /api/events/{id}` accepts the event's full `ticket_types` list: items with an `id` are changed, items without one are added, and ticket types left out are removed. Leave the field out to keep them as they are. At most 10 per event, names unique per event. A ticket type cannot keep more seats than the event (`400`), and one that people hold cannot be removed or given fewer seats than its holders (`409`).
 
 ### `POST /api/events` (admin)
 
@@ -369,20 +382,22 @@ A registration always belongs to the logged-in user. A user can hold one confirm
   "event_end_time": "2027-01-15T16:00:00Z",
   "event_status": "scheduled",
   "venue_name": "MCCIA Trade Tower Hall",
-  "ticket_type": "standard",
+  "ticket_type": "Workshop pass",
+  "ticket_type_id": 4,
+  "ticket_price": 599,
   "status": "confirmed",
   "registered_at": "2027-01-11T09:15:00Z",
   "cancelled_at": null
 }
 ```
 
-`status` is `confirmed` or `cancelled`. `ticket_type` is `standard`, `vip`, `speaker`, or `student`.
+`status` is `confirmed` or `cancelled`. `ticket_type` and `ticket_price` are the ticket's name and price when the person registered, so a later price change does not alter them. On an event without ticket types, `ticket_type` is `standard` and `ticket_price` and `ticket_type_id` are `null`.
 
 ### `POST /api/events/{id}/register`
 
-The body is optional; send `{"ticket_type": "student"}` to choose a ticket type. Returns `201` with the registration object.
+The body is needed only when the event has more than one ticket type: send `{"ticket_type_id": 4}` or `{"ticket_type": "VIP"}` (the name, any case). With one ticket type it is used automatically. Returns `201` with the registration object.
 
-Errors: `404` event not found, `409` already registered, event full, or event not scheduled.
+Errors: `400` unknown ticket type, or none chosen on an event with several; `404` event not found; `409` already registered, event full, ticket type sold out, or event not scheduled.
 
 ### `DELETE /api/events/{id}/register`
 
@@ -403,7 +418,8 @@ Returns the confirmed participants in sign-up order. Add `?include_cancelled=tru
     "user_id": 5,
     "participant_name": "Alice Smith",
     "participant_email": "alice@example.com",
-    "ticket_type": "standard",
+    "ticket_type": "Workshop pass",
+    "ticket_price": 599,
     "status": "confirmed",
     "registered_at": "2027-01-11T09:15:00Z",
     "cancelled_at": null

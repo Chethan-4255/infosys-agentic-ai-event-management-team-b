@@ -8,7 +8,7 @@ import EventForm from "../../../../../components/admin/EventForm";
 import PolicyManager from "../../../../../components/admin/PolicyManager";
 import { announceDataChanged } from "../../../../../services/apiClient";
 import { cancelEvent, getAllVenues, getEventById, getEventParticipants } from "../../../../../services/eventService";
-import { shortDate, timeRange } from "../../../../../lib/format";
+import { priceLabel, shortDate, timeRange } from "../../../../../lib/format";
 import { useLoad } from "../../../../../lib/useLoad";
 import { EventItem } from "../../../../../types";
 
@@ -141,7 +141,10 @@ export default function AdminEventPage() {
                       {person.status === "CANCELLED" && <span className="shrink-0 text-sm text-ink-3">Cancelled</span>}
                     </p>
                     <p className="truncate text-sm text-ink-3">{person.email}</p>
-                    <p className="num text-sm text-ink-3">Registered {shortDate(person.registeredAt)}</p>
+                    <p className="num text-sm text-ink-3">
+                      Registered {shortDate(person.registeredAt)}
+                      {person.ticketPrice !== undefined && ` · ${person.ticketType}, ${priceLabel(person.ticketPrice)}`}
+                    </p>
                   </li>
                 ))}
               </ul>

@@ -53,8 +53,9 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
             "event. Hosts should cancel at least 3 days before the start so attendees can change "
             "their plans. When an event is cancelled in the system, every confirmed registration "
             "for it is cancelled automatically and attendees see it as cancelled under My "
-            "registrations. Events are free to attend, so there is no payment to return. A "
-            "cancelled event cannot be reopened; the host creates a new event instead."
+            "registrations. The app takes no payments, so the host arranges any refund for a "
+            "paid ticket. A cancelled event cannot be reopened; the host creates a new event "
+            "instead."
         ),
     },
     {
@@ -62,8 +63,11 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
         "source": "registration_policy.md",
         "category": "registration_policy",
         "text": (
-            "Participant Registration Policy: Registration is free. There are no tickets to buy "
-            "and no payments. A person needs an account to register, and each account may hold "
+            "Participant Registration Policy: An event is either free or offers ticket types, "
+            "such as Standard or VIP, each with its own price and sometimes its own number of "
+            "seats. The event page lists them, and the person picks one when registering. The "
+            "app records registrations only and takes no payments; the host explains how to pay "
+            "for a paid ticket. A person needs an account to register, and each account may hold "
             "only one confirmed registration per event. Registration is open while the event is "
             "scheduled and has a free seat. A participant can cancel their own registration any "
             "time before the event starts, from My registrations or by asking the assistant, and "

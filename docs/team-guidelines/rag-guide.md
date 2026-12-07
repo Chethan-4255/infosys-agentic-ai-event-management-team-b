@@ -17,7 +17,7 @@ The Retrieval-Augmented Generation (RAG) module provides grounded contextual ret
 3. **5 Pre-Seeded Policy Documents**:
    - `policy-venue-booking`: Booking horizon, pricing per hall, setup windows, fire-code limits.
    - `policy-event-cancellation`: Who can cancel an event, and how registrations are cancelled with it.
-   - `policy-participant-registration`: Free registration, one registration per account per event, cancelling before the start.
+   - `policy-participant-registration`: Free events and ticket types with prices (no payments in the app), one registration per account per event, cancelling before the start.
    - `policy-catering-av`: 72-hour catering headcount deadline, venue facilities, 22:00 audio curfew for open-air spaces.
    - `policy-accessibility-safety`: ADA compliance, elevator access across Buildings A/B/C, check-in procedure, Code of Conduct.
 4. **Agent Tool Integration**: Exposes `search_event_knowledge` as an annotated LangChain `@tool` callable by the LangGraph agent during conversational reasoning.

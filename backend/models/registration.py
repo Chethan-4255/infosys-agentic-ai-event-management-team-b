@@ -24,13 +24,8 @@ class RegistrationStatus(str, Enum):
     CANCELLED = "cancelled"
 
 
-class TicketType(str, Enum):
-    """Ticket tiers described in the registration policy."""
-
-    STANDARD = "standard"
-    VIP = "vip"
-    SPEAKER = "speaker"
-    STUDENT = "student"
+# Ticket name stored for events that have no ticket types of their own.
+DEFAULT_TICKET_TYPE = "standard"
 
 
 ACTIVE_REGISTRATION = text("status = 'confirmed'")
@@ -42,10 +37,6 @@ class Registration(Base):
     __tablename__ = "registrations"
     __table_args__ = (
         CheckConstraint("status IN ('confirmed', 'cancelled')", name="status_valid"),
-        CheckConstraint(
-            "ticket_type IN ('standard', 'vip', 'speaker', 'student')",
-            name="ticket_type_valid",
-        ),
         # A user can hold only one confirmed registration per event. Cancelled rows
         # are ignored, so the same user can register again after cancelling.
         Index(
@@ -63,7 +54,13 @@ class Registration(Base):
         ForeignKey("users.id", ondelete="CASCADE"), index=True
     )
     event_id: Mapped[int] = mapped_column(ForeignKey("events.id"))
-    ticket_type: Mapped[str] = mapped_column(String(20), default=TicketType.STANDARD.value)
+    # The ticket type's name and price when the person registered, so later changes
+    # to the ticket type do not rewrite history. The price is None on free events.
+    ticket_type: Mapped[str] = mapped_column(String(60), default=DEFAULT_TICKET_TYPE)
+    ticket_type_id: Mapped[int | None] = mapped_column(
+        ForeignKey("event_ticket_types.id", ondelete="SET NULL"), default=None, index=True
+    )
+    ticket_price: Mapped[int | None] = mapped_column(default=None)
     status: Mapped[str] = mapped_column(String(20), default=RegistrationStatus.CONFIRMED.value)
     registered_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)
     cancelled_at: Mapped[datetime | None] = mapped_column(UTCDateTime, default=None)
