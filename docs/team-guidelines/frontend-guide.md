@@ -113,7 +113,7 @@ This installs core dependencies:
 Create a `.env.local` file inside `frontend/` to point to the backend API:
 ```ini
 # frontend/.env.local
-NEXT_PUBLIC_API_URL=http://localhost:8000
+NEXT_PUBLIC_API_URL=http://localhost:8000/api
 ```
 
 > [!NOTE]
@@ -303,7 +303,7 @@ Prefix all frontend commits with `feat(frontend):`, `fix(frontend):`, `style(fro
 Use this checklist to track your onboarding and development deliverables:
 
 - [ ] Complete local environment setup (`npm install`, verify `npm run dev` at port 3000).
-- [ ] Configure `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000`.
+- [ ] Configure `frontend/.env.local` with `NEXT_PUBLIC_API_URL=http://localhost:8000/api`.
 - [ ] Implement `src/app/(main)/events/page.tsx` (events catalog grid with category filters and search).
 - [ ] Implement `src/app/(main)/events/[id]/page.tsx` (event details, venue info, registration trigger).
 - [ ] Implement `src/app/(main)/venues/page.tsx` (venue cards, amenities chips, capacity badges).

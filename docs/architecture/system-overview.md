@@ -21,9 +21,9 @@ sequenceDiagram
     participant Groq as Groq Cloud (LLM)
     participant Tools as Action Tools
     participant DB as PostgreSQL Database
-    participant RAG as ChromaDB Vector Store
+    participant RAG as Knowledge Base (PostgreSQL + pgvector)
 
-    User->>FE: Enter natural-language request (e.g., "Book Innovation Hub")
+    User->>FE: Enter natural-language request (e.g., "Book T-Hub Innovation Hall")
     FE->>API: POST /api/chat { message, session_id }
     API->>LG: run_agent_turn(session_id, user_message)
     LG->>Groq: Prompt + Tools Schema + Chat History
@@ -118,8 +118,8 @@ The monorepo enforces a clean Directed Acyclic Graph (DAG) import structure. Mod
 ```mermaid
 graph TD
     subgraph Presentation_Layer [Presentation Layer]
-        FE_Shell["Next.js App Shell (Navbar, Sidebar)"]
-        FE_Routes["App Routes (dashboard, events, venues, ai-assistant)"]
+        FE_Shell["Next.js Public Site (navigation bar, assistant widget) and Host Console"]
+        FE_Routes["App Routes (home, events, venues, registrations, admin)"]
     end
 
     subgraph Service_API_Layer [Service & API Layer]
@@ -142,7 +142,7 @@ graph TD
 
     subgraph Infrastructure_Layer [Infrastructure & Persistence Layer]
         App_DB["PostgreSQL via SQLAlchemy services (services/, database/session.py)"]
-        Chroma_DB["ChromaDB Vector Store (local ONNX embeddings)"]
+        Knowledge_DB["Knowledge base in PostgreSQL with pgvector (bge-small embeddings through fastembed)"]
         Logger["Structured Logger & ContextVar (observability/logger.py)"]
     end
 
@@ -169,7 +169,7 @@ graph TD
     Event_Tools --> App_DB
     Venue_Tools --> App_DB
     Reg_Tools --> App_DB
-    RAG_Tools --> Chroma_DB
+    RAG_Tools --> Knowledge_DB
     Event_Tools --> Logger
     Venue_Tools --> Logger
     Reg_Tools --> Logger
@@ -187,7 +187,7 @@ In high-concurrency event booking scenarios, race conditions can lead to double 
 LangGraph's `MemorySaver` checkpointer is configured with a `thread_id` built from the user id and the `session_id`. This allows users to conduct natural multi-turn conversations (e.g., Turn 1: "Check venues for next Friday", Turn 2: "Book the second one for 50 people") without passing full message histories from the frontend client.
 
 ### 3. Fully Offline RAG Embeddings
-Rather than relying on third-party cloud embedding APIs (which introduce latency, rate limits, and API cost), the RAG pipeline uses ChromaDB's bundled ONNX runtime with `all-MiniLM-L6-v2`. This generates 384-dimensional dense vectors locally on CPU, ensuring the knowledge retrieval system works completely offline without additional credentials.
+Rather than relying on third-party cloud embedding APIs (which introduce latency, rate limits, and API cost), the RAG pipeline embeds text with `BAAI/bge-small-en-v1.5`, run locally on CPU by fastembed (ONNX Runtime). The 384-dimensional vectors are stored in the `knowledge_chunks.embedding` pgvector column in PostgreSQL, and a question is answered by ordering chunks by cosine distance. No embedding API key is needed; the model is downloaded once and cached.
 
 ### 4. ContextVar Execution Tracing
 Every request into `POST /api/chat` sets a Python `contextvars.ContextVar` containing the `session_id`. All downstream loggers automatically attach this session identifier to console and file log outputs. The `log_execution` timer records duration metrics across every node, surfacing them in the response `execution_logs` array for client-side observability.

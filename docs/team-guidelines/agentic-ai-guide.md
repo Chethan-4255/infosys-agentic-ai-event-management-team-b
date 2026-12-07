@@ -188,7 +188,7 @@ from agent.graph import run_agent_turn
 
 turn_result = run_agent_turn(
     session_id="session-user-123",
-    user_message="Schedule a workshop in Innovation Hub next Monday from 10:00 to 12:00"
+    user_message="Schedule a workshop at T-Hub Innovation Hall next Monday from 10:00 to 12:00"
 )
 response = turn_result["response"]        # AgentResponse instance
 logs = turn_result["execution_logs"]       # Node duration & tool execution traces

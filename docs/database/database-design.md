@@ -103,6 +103,7 @@ erDiagram
 | `status` | varchar(20) | `scheduled`, `cancelled`, or `completed` |
 | `category` | varchar(50) | For example `workshop` |
 | `organizer` | varchar(150) | |
+| `image_url` | varchar(500) | Address of the event image, null when there is none. The file itself is in Cloudflare R2 (or `data/uploads` in development), not in the database |
 | `created_by` | integer | Foreign key to `users.id`, set to null if that user is deleted |
 | `created_at`, `updated_at` | timestamptz | UTC |
 
@@ -131,7 +132,7 @@ Registrations are cancelled, not deleted, so a user's history is kept.
 | Table | One row is | Main columns |
 | :--- | :--- | :--- |
 | `agent_sessions` | One chat conversation | `session_key` (unique), `user_id`, `started_at`, `last_active_at` |
-| `agent_runs` | One user message handled by the agent | `run_id` (unique UUID), `session_id`, `user_id`, `user_request`, `intent`, `final_response`, `status` (`success` or `error`), `error`, `latency_ms`, `created_at` |
+| `agent_runs` | One user message handled by the agent | `run_id` (unique UUID), `session_id`, `user_id`, `user_request`, `intent`, `final_response`, `response_data` (the event cards, follow-up suggestions and sources shown with the answer), `status` (`success` or `error`), `error`, `latency_ms`, `created_at` |
 | `tool_calls` | One tool executed during a run | `run_id`, `sequence`, `tool_name`, `tool_input` (JSON), `tool_output` (JSON), `success`, `error`, `latency_ms` |
 
 Together these hold every field the roadmap's logging section lists. Deleting a session deletes its runs and their tool calls.
@@ -218,6 +219,21 @@ After changing a model, always create a migration and commit it with the model. 
 | `create_core_tables` | `users`, `venues`, `events`, `registrations` |
 | `add_agent_audit_and_knowledge_tables` | `agent_sessions`, `agent_runs`, `tool_calls`, `audit_logs`, `knowledge_documents`, `knowledge_chunks` |
 | `add_embedding_to_knowledge_chunks` | The pgvector extension and the `knowledge_chunks.embedding` column |
+| `add_image_url_to_events` | The `events.image_url` column |
+| `add_response_data_to_agent_runs` | The `agent_runs.response_data` column, so a saved chat can be shown again with its event cards |
+| `move_seed_event_images_to_r2` | No table change. Points the sample events' pictures at the copies in the R2 bucket |
+
+### Supabase
+
+The hosted database is on Supabase. Alembic remains the only place where the schema is defined; the same migrations are also kept as plain SQL in `supabase/migrations/` for the Supabase SQL editor and `supabase db push`. After adding a migration, export it and commit the new file:
+
+```bash
+uv run python -m database.supabase_sql --name add_column --from <previous revision id>
+```
+
+`tests/test_supabase_sql.py` fails when the newest file in `supabase/migrations/` is behind the newest Alembic migration. See `supabase/README.md` for how the files are applied.
+
+A `postgres://` or `postgresql://` connection string is accepted as it is, and prepared statements are turned off for PostgreSQL connections, so both Supabase poolers (session on port 5432, transaction on port 6543) can be used.
 
 ---
 
@@ -230,22 +246,48 @@ uv run python -m database.seed --admin-email admin@example.com --admin-name "Tea
 
 The seed adds what is missing and is safe to run again. The admin password is read from the `SEED_ADMIN_PASSWORD` environment variable, or asked for at a prompt. An existing admin's password is never changed.
 
-**Venues**
+**Venues** (15, in 12 cities; the location always ends with the city and state, which the website reads to place the venue on the map)
 
-| Name | Location | Capacity | Hourly rate |
-| :--- | :--- | :---: | :---: |
-| Grand Ballroom | Building A, Level 1 | 300 | 450 |
-| Innovation Hub | Building B, Level 3 | 80 | 180 |
-| Executive Boardroom | Building A, Level 5 | 25 | 120 |
-| Rooftop Pavilion | Building C, Rooftop | 150 | 320 |
+| Name | Location | Capacity |
+| :--- | :--- | :---: |
+| Chennai Trade Centre | Mount Poonamallee Rd, Nandambakkam, Chennai, Tamil Nadu | 1500 |
+| IIT Madras Research Park Auditorium | Kanagam Rd, Taramani, Chennai, Tamil Nadu | 450 |
+| CODISSIA Trade Fair Complex | Avinashi Rd, Coimbatore, Tamil Nadu | 1200 |
+| Infosys Convention Centre | Electronics City Phase 1, Bengaluru, Karnataka | 900 |
+| NIMHANS Convention Centre | Hosur Rd, Bengaluru, Karnataka | 750 |
+| Infosys Mysuru Campus Auditorium | Hebbal Industrial Area, Mysuru, Karnataka | 600 |
+| HITEX Exhibition Centre | Izzat Nagar, Hyderabad, Telangana | 2000 |
+| T-Hub Innovation Hall | Knowledge City, Raidurg, Hyderabad, Telangana | 400 |
+| MCCIA Trade Tower Hall | Senapati Bapat Rd, Pune, Maharashtra | 350 |
+| Nehru Centre Hall | Dr Annie Besant Rd, Worli, Mumbai, Maharashtra | 700 |
+| Kerala Startup Mission Innovation Zone | Kinfra Hi-Tech Park, Kalamassery, Kochi, Kerala | 300 |
+| Technopark Park Centre Auditorium | Technopark Campus, Kazhakkoottam, Thiruvananthapuram, Kerala | 500 |
+| India Habitat Centre | Lodhi Rd, Delhi, Delhi | 500 |
+| Biswa Bangla Convention Centre | Action Area II, New Town, Kolkata, West Bengal | 1500 |
+| Gujarat University Convention Centre | 132 Feet Ring Rd, Memnagar, Ahmedabad, Gujarat | 1000 |
 
-**Events** (added only when the events table is empty, dated a few days after the seed runs)
+**Events** (18, added only when the events table is empty, spread over the six weeks after the seed runs; each has a picture from `frontend/public/images/events/`)
 
 | Title | Venue | Capacity | Category |
 | :--- | :--- | :---: | :--- |
-| Annual AI Builders Summit | Grand Ballroom | 250 | conference |
-| LangGraph Hands-On Workshop | Innovation Hub | 60 | workshop |
-| Founders & Tech Networking Mixer | Rooftop Pavilion | 120 | networking |
+| GenAI Build Night | NIMHANS Convention Centre | 400 | ai-ml |
+| Protothon — National Prototyping Challenge | Infosys Convention Centre | 600 | hackathon |
+| Operation Blackout — Cybersecurity Sprint | T-Hub Innovation Hall | 250 | competition |
+| CodeClash — Competitive Programming Finals | IIT Madras Research Park Auditorium | 300 | competition |
+| On-Device AI for Mobile Workshop | MCCIA Trade Tower Hall | 120 | workshop |
+| Campus Ideathon | Infosys Mysuru Campus Auditorium | 450 | ideathon |
+| HackAnywhere — Hybrid Hackathon | Kerala Startup Mission Innovation Zone | 200 | hackathon |
+| Founders Pitch Day | Nehru Centre Hall | 300 | competition |
+| Open Source Contribution Weekend | Technopark Park Centre Auditorium | 250 | workshop |
+| Makers Hardware Hackathon | CODISSIA Trade Fair Complex | 500 | hackathon |
+| Data Science Bootcamp | India Habitat Centre | 200 | ai-ml |
+| RoboRumble Robotics Challenge | Chennai Trade Centre | 800 | competition |
+| Civic Tech Hackathon | Biswa Bangla Convention Centre | 600 | hackathon |
+| Cloud Native Day | HITEX Exhibition Centre | 1200 | conference |
+| Design Jam | Gujarat University Convention Centre | 300 | ideathon |
+| AI Builders Summit | Infosys Convention Centre | 850 | conference |
+| Namma Hack — 24-Hour Hackathon | NIMHANS Convention Centre | 500 | hackathon |
+| Student Innovation Awards | Chennai Trade Centre | 1000 | competition |
 
 ---
 

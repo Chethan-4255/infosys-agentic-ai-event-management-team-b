@@ -16,9 +16,9 @@ The Retrieval-Augmented Generation (RAG) module provides grounded contextual ret
 2. **Persistent Storage**: Retains indexed vectors and metadata inside `data/chroma_db/` using cosine distance space (`hnsw:space: cosine`).
 3. **5 Pre-Seeded Policy Documents**:
    - `policy-venue-booking`: Booking horizon, pricing per hall, setup windows, fire-code limits.
-   - `policy-event-cancellation`: Organizer cancellation penalty tiers (14 days, 3-14 days, <72 hours) and automatic attendee refunding.
-   - `policy-participant-registration`: Ticket types, duplicate restrictions, refund percentage schedule.
-   - `policy-catering-av`: 72-hour catering headcount deadline, AV capabilities, Rooftop Pavilion 22:00 curfew.
+   - `policy-event-cancellation`: Who can cancel an event, and how registrations are cancelled with it.
+   - `policy-participant-registration`: Free registration, one registration per account per event, cancelling before the start.
+   - `policy-catering-av`: 72-hour catering headcount deadline, venue facilities, 22:00 audio curfew for open-air spaces.
    - `policy-accessibility-safety`: ADA compliance, elevator access across Buildings A/B/C, check-in procedure, Code of Conduct.
 4. **Agent Tool Integration**: Exposes `search_event_knowledge` as an annotated LangChain `@tool` callable by the LangGraph agent during conversational reasoning.
 
@@ -155,7 +155,7 @@ class KnowledgeQueryInput(BaseModel):
 
 @tool(args_schema=KnowledgeQueryInput)
 def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
-    """Search event management policies, venue guidelines, refund rules, and FAQs via RAG."""
+    """Search event management policies, venue guidelines, cancellation rules, and FAQs via RAG."""
     matches = query_knowledge_base(query=query, top_k=top_k)
     sources = sorted({str(m["source"]) for m in matches})
     return {

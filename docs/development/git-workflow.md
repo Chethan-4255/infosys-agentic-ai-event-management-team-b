@@ -192,7 +192,7 @@ Brief description of changes introduced by this pull request.
 - [ ] Verified manually via Swagger / browser
 
 ## Shared Files Impacted
-List any shared files modified (e.g., `db.py`, `nodes.py`, `chat.py`, `Sidebar.tsx`).
+List any shared files modified (e.g., `db.py`, `nodes.py`, `chat.py`, `SiteHeader.tsx`).
 ```
 
 ---
@@ -245,7 +245,7 @@ gitGraph
 
 ## 9. Handling Merge Conflicts Safely
 
-Merge conflicts occur when two team members edit overlapping lines in the same file (e.g., adding tools to `backend/agent/nodes.py` or routes to `frontend/src/components/layout/Sidebar.tsx`).
+Merge conflicts occur when two team members edit overlapping lines in the same file (e.g., adding tools to `backend/agent/nodes.py` or links to `frontend/src/components/site/SiteHeader.tsx`).
 
 ### Safe Conflict Resolution Procedure
 1. Make sure your local working directory is clean: `git status`.

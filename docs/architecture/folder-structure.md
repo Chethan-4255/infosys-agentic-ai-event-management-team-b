@@ -11,8 +11,11 @@ The repository is structured as a two-tier monorepo separating client-side prese
 ```text
 infosys-agentic-ai-event-management-team-b/
 ├── frontend/                  # Next.js 16 Web Application (App Router, Tailwind v4)
-├── backend/                   # FastAPI, LangGraph, Groq, PostgreSQL, ChromaDB Service
+├── backend/                   # FastAPI, LangGraph, Groq, PostgreSQL (pgvector) Service
 ├── docs/                      # Centralized Project & Architecture Documentation
+├── supabase/                  # Database schema as SQL, exported from the Alembic migrations
+├── render.yaml                # Render Blueprint for the backend
+├── docker-compose.yml         # Runs PostgreSQL, the backend, and the frontend together
 ├── .gitignore                 # Git ignore rules for Node, Python, and local artifacts
 ├── AGENTS.md                  # Development instructions & Next.js agent constraints
 └── README.md                  # Monorepo landing page and project overview
@@ -26,7 +29,7 @@ infosys-agentic-ai-event-management-team-b/
 | :--- | :--- |
 | `README.md` | Master project README containing overview, 21-section system documentation, setup instructions, architecture summary, and team details. |
 | `AGENTS.md` | Guidance rules for autonomous AI coding agents, including Next.js 16 App Router deprecation warnings and visualization preferences. |
-| `.gitignore` | Standardized ignore list covering `node_modules/`, Next.js build artifacts (`.next/`), Python virtual environments (`.venv/`), `__pycache__/`, SQLite database files (`*.db`), ChromaDB persistence data (`data/chroma_db/`), and `.env` secret files. |
+| `.gitignore` | Standardized ignore list covering `node_modules/`, Next.js build artifacts (`.next/`), Python virtual environments (`.venv/`), `__pycache__/`, SQLite database files (`*.db`), local data such as uploaded images (`data/`), and `.env` secret files. |
 
 ---
 
@@ -36,55 +39,53 @@ The frontend is built with **Next.js 16.4.6**, **React 19.3.0**, **TypeScript 5*
 
 ```text
 frontend/
-├── public/                               # Static public assets served at root
-│   ├── file.svg                          # File iconography asset
-│   ├── globe.svg                         # Globe iconography asset
-│   ├── next.svg                          # Next.js brand vector asset
-│   ├── vercel.svg                        # Vercel brand vector asset
-│   └── window.svg                        # Window iconography asset
+├── public/
+│   └── images/                           # Pictures that ship with the site, all WebP
+│       ├── hero.webp, host.webp, auth.webp
+│       ├── events/                       # Pictures used by the seeded events
+│       └── venues/                       # Pictures shared out among the venues
 │
 ├── src/
 │   ├── app/                              # Next.js App Router root
-│   │   ├── (auth)/                       # Route Group: Unauthenticated authentication flows
-│   │   │   ├── login/
-│   │   │   │   └── page.tsx              # User login page stub
-│   │   │   └── register/
-│   │   │       └── page.tsx              # User registration page stub
+│   │   ├── (site)/                       # Route Group: the public site (navigation bar, footer, assistant)
+│   │   │   ├── layout.tsx
+│   │   │   ├── page.tsx                  # Home: hero, assistant box, upcoming events, map of India, team
+│   │   │   ├── events/
+│   │   │   │   ├── page.tsx              # Event list with search and filters
+│   │   │   │   └── [id]/page.tsx         # Event details and the registration box
+│   │   │   ├── venues/page.tsx           # Venue list, filtered by state
+│   │   │   └── registrations/page.tsx    # A user's registrations (needs log in)
 │   │   │
-│   │   ├── (main)/                       # Route Group: Authenticated application shell
-│   │   │   ├── admin/                    # Admin portal views
-│   │   │   │   ├── agent-activity/
-│   │   │   │   │   └── page.tsx          # Observability & agent execution trace log stub
-│   │   │   │   └── users/
-│   │   │   │       └── page.tsx          # User management and role assignment stub
-│   │   │   │
-│   │   │   ├── ai-assistant/
-│   │   │   │   └── page.tsx              # Conversational agent assistant interface stub
-│   │   │   │
-│   │   │   ├── dashboard/
-│   │   │   │   └── page.tsx              # Main analytics & event overview dashboard stub
-│   │   │   │
-│   │   │   ├── events/                   # Events directory and details
-│   │   │   │   ├── [id]/
-│   │   │   │   │   └── page.tsx          # Dynamic event detail, venue specs & booking stub
-│   │   │   │   └── page.tsx              # Searchable event list stub with filters
-│   │   │   │
-│   │   │   ├── registrations/
-│   │   │   │   └── page.tsx              # Attendee ticket management & cancellation stub
-│   │   │   │
-│   │   │   ├── venues/
-│   │   │   │   └── page.tsx              # Venue catalog & room availability calendar stub
-│   │   │   │
-│   │   │   └── layout.tsx                # App Shell wrapper: connects Navbar and Sidebar with state
+│   │   ├── (auth)/                       # Route Group: attendee log in and sign up
+│   │   │   ├── layout.tsx
+│   │   │   ├── login/page.tsx
+│   │   │   └── register/page.tsx
 │   │   │
-│   │   ├── globals.css                   # Global styles importing modern Tailwind CSS v4 engine
-│   │   ├── layout.tsx                    # Root HTML layout with font definitions and metadata
-│   │   └── page.tsx                      # Root route redirector (redirects / to /dashboard)
+│   │   ├── admin/                        # Host console, ADMIN accounts only
+│   │   │   ├── login/page.tsx            # Host log in
+│   │   │   └── (console)/                # Pages behind the ADMIN check
+│   │   │       ├── layout.tsx
+│   │   │       ├── page.tsx              # Overview
+│   │   │       ├── events/page.tsx       # Event list and the create-event form with picture upload
+│   │   │       ├── users/page.tsx        # User accounts
+│   │   │       └── agent-activity/page.tsx  # Runs of the AI agent
+│   │   │
+│   │   ├── globals.css                   # Design tokens and shared component classes (Tailwind CSS v4)
+│   │   └── layout.tsx                    # Root layout: fonts and the auth provider
 │   │
-│   └── components/                       # Shared React Components
-│       └── layout/
-│           ├── Navbar.tsx                # Top navigation bar with branding, mobile toggle, and profile
-│           └── Sidebar.tsx               # Responsive sidebar drawer with route grouping & active states
+│   ├── components/
+│   │   ├── site/                         # SiteHeader, SiteFooter, ChatWidget (the assistant), ToolSteps
+│   │   ├── home/                         # AssistantSection, IndiaExplorer, IndiaMap, TeamSection
+│   │   ├── events/                       # EventCard, EventDetail, RegistrationPanel
+│   │   ├── venues/                       # VenueCard
+│   │   ├── ui/                           # Photo, GitHubMark
+│   │   └── admin/                        # AdminShell
+│   │
+│   ├── context/                          # AuthContext (the logged-in user), ChatContext (the conversation)
+│   ├── lib/                              # format.ts, validate.ts, useLoad.ts
+│   ├── services/                         # Every call to the API: auth, events, registrations, assistant, images
+│   ├── data/                             # City coordinates and state shapes for the map
+│   └── types/                            # Shared TypeScript types
 │
 ├── eslint.config.mjs                     # ESLint configuration with Next.js rules
 ├── next.config.ts                        # Next.js compiler and build configuration
@@ -97,7 +98,7 @@ frontend/
 
 ## 4. Backend Service (`backend/`)
 
-The backend is built with **FastAPI**, **LangGraph**, **LangChain Groq**, **PostgreSQL** (through SQLAlchemy), and **ChromaDB**.
+The backend is built with **FastAPI**, **LangGraph**, **LangChain Groq**, and **PostgreSQL** (through SQLAlchemy). The knowledge base is stored in the same database with the **pgvector** extension.
 
 ```text
 backend/
@@ -115,11 +116,12 @@ backend/
 │   ├── venues.py                         # /api/venues and availability
 │   ├── registrations.py                  # Register, cancel, list registrations
 │   ├── users.py                          # /api/users (admin)
+│   ├── uploads.py                        # /api/uploads/images (admin) and /uploads/{key}
 │   ├── deps.py                           # DbSession, CurrentUser, AdminUser dependencies
 │   └── errors.py                         # Maps service errors to HTTP status codes
 │
 ├── core/                                 # Configuration & Security
-│   ├── config.py                         # Settings read from .env (database URL, JWT, CORS)
+│   ├── config.py                         # Settings read from .env (database URL, JWT, CORS, image storage)
 │   └── security.py                       # bcrypt password hashing and JWT tokens
 │
 ├── database/                             # Relational Data & Storage
@@ -127,17 +129,20 @@ backend/
 │   ├── session.py                        # Engine, get_db dependency, session_scope
 │   ├── types.py                          # UTC datetime column type and time helpers
 │   ├── seed.py                           # Starter venues, events, and admin user
+│   ├── supabase_sql.py                   # Writes the migrations as SQL for Supabase
 │   └── migrations/                       # Alembic migration scripts
 │
 ├── models/                               # SQLAlchemy ORM models (one file per table group)
 ├── schemas/                              # Pydantic request and response models
 ├── services/                             # Business rules shared by the API and the agent tools
+│   ├── image_service.py                  # Checks an uploaded picture and converts it to WebP
+│   └── storage.py                        # Cloudflare R2 and local-folder image storage
 │
 ├── observability/                        # Logging & Telemetry
 │   └── logger.py                         # ContextVar session_id logger, rotating file writer, execution timers
 │
 ├── rag/                                  # Retrieval-Augmented Generation
-│   └── knowledge.py                      # ChromaDB collection, ONNX embeddings, policy seed data, RAG tool
+│   └── knowledge.py                      # pgvector search, bge-small embeddings (fastembed), policy seed data, RAG tool
 │
 ├── tests/                                # Automated Test Suite (pytest)
 │   ├── conftest.py                       # db_session, client, and patched_session_factory fixtures
@@ -190,8 +195,8 @@ docs/
 ### File Naming Conventions
 - **Frontend**:
   - Next.js special files use lowercase: `page.tsx`, `layout.tsx`, `globals.css`.
-  - React components use PascalCase: `Navbar.tsx`, `Sidebar.tsx`.
-  - Route groups use parentheses: `(auth)`, `(main)` to organize routes without adding path segments.
+  - React components use PascalCase: `SiteHeader.tsx`, `EventCard.tsx`.
+  - Route groups use parentheses: `(site)`, `(auth)`, `(console)` to organize routes without adding path segments.
   - Dynamic route parameters use square brackets: `[id]/page.tsx`.
 - **Backend**:
   - Python files use `snake_case`: `event_tools.py`, `chat.py`, `knowledge.py`.

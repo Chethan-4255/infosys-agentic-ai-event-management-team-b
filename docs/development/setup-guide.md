@@ -16,7 +16,7 @@ Before you begin, ensure your development machine meets the following prerequisi
 | **Operating System** | Windows 10/11, macOS 12+, or Ubuntu 20.04+ | Windows 11 / Ubuntu 22.04 LTS | - | Tested on Windows with PowerShell |
 | **Node.js** | `v18.17.0+` | `v20.x LTS` or `v22.x LTS` | `node -v` | Required for Next.js 16 & Turbopack |
 | **npm** | `v9.x+` | `v10.x+` | `npm -v` | Bundled with Node.js |
-| **Python** | `3.10.x` | `3.11.x` or `3.12.x` | `python --version` | Required for LangGraph, FastAPI, ChromaDB |
+| **Python** | `3.10.x` | `3.11.x` or `3.12.x` | `python --version` | Required for LangGraph, FastAPI, fastembed |
 | **uv** | `0.5+` | Latest | `uv --version` | Backend package manager (`pip install uv`) |
 | **PostgreSQL** | `14` with pgvector | `16` with pgvector | `psql --version` | Application database. Plain PostgreSQL is not enough: the migrations need the pgvector extension. `docker compose up -d db` provides both |
 | **Git** | `2.34+` | Latest | `git --version` | Version control & branch management |
@@ -58,7 +58,7 @@ infosys-agentic-ai-event-management-team-b/
 │   ├── public/               # Static assets & SVG icons
 │   ├── src/
 │   │   ├── app/              # Next.js App Router (layout, routes)
-│   │   └── components/       # UI components (Navbar, Sidebar)
+│   │   └── components/       # UI components (site header, event cards, map)
 │   ├── package.json          # Node dependencies & npm scripts
 │   └── tsconfig.json         # TypeScript configuration
 └── docs/                     # Architectural & development documentation
@@ -124,10 +124,11 @@ Key dependencies installed include:
 - `fastapi` & `uvicorn[standard]`: High-performance asynchronous web framework and ASGI server.
 - `langgraph` & `langchain-core`: Graph-based agent orchestration and state management.
 - `langchain-groq`: Groq LLM integration.
-- `pgvector` & `sentence-transformers`: Vector column type for PostgreSQL and the local `bge-small-en-v1.5` embedding model for RAG.
+- `pgvector` & `fastembed`: Vector column type for PostgreSQL and the local `bge-small-en-v1.5` embedding model for RAG. fastembed runs the model with ONNX Runtime, so PyTorch is not needed.
 - `pydantic`: Schema validation and structured outputs.
 - `sqlalchemy`, `alembic` & `psycopg`: Database access, migrations, and the PostgreSQL driver.
 - `pyjwt` & `bcrypt`: Login tokens and password hashing.
+- `pillow`, `python-multipart` & `boto3`: Converting uploaded event images to WebP, reading file uploads, and storing them in Cloudflare R2.
 - `pytest` & `httpx`: Testing suite.
 
 ### Step 3.4: Configure Environment Variables
@@ -183,7 +184,7 @@ uv run alembic upgrade head
 uv run python -m database.seed --admin-email admin@example.com --admin-name "Team Admin"
 ```
 
-The seed command adds 4 venues and 3 sample events and asks for a password for the admin account. It is safe to run again. Run `uv run alembic upgrade head` again whenever you pull new migrations.
+The seed command adds 15 venues and 18 sample events and asks for a password for the admin account. It is safe to run again. Run `uv run alembic upgrade head` again whenever you pull new migrations.
 
 ### Step 3.6: Run Backend API Server
 
@@ -241,17 +242,20 @@ The following table explains all environment variables recognized by the backend
 | :--- | :--- | :--- | :--- |
 | `GROQ_API_KEY` | **Yes** | *None* | Your personal Groq Cloud API key. The agent will raise a runtime error upon invocation if this is unset. |
 | `GROQ_MODEL` | No | `qwen/qwen3.8-27b` | LLM model identifier on Groq (fallback in code: `llama-3.3-70b-versatile`). |
-| `DATABASE_URL` | **Yes** | `postgresql+psycopg://postgres:postgres@localhost:5432/event_management` | SQLAlchemy connection URL of the PostgreSQL database. |
+| `DATABASE_URL` | **Yes** | `postgresql+psycopg://postgres:postgres@localhost:5432/event_management` | SQLAlchemy connection URL of the PostgreSQL database. A `postgres://` or `postgresql://` URL from Supabase or Render is accepted as it is. |
 | `JWT_SECRET_KEY` | **Yes** | *Development placeholder* | Secret that signs login tokens. Must be 32 characters or more when `APP_ENV=production`. |
 | `JWT_ALGORITHM` | No | `HS256` | Signing algorithm for login tokens. |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | `1440` | How long a login token is valid. |
 | `CORS_ORIGINS` | No | `http://localhost:3000,http://127.0.0.1:3000` | Frontend addresses allowed to call the API, comma-separated. |
 | `APP_ENV` | No | `development` | `development`, `test`, or `production`. |
+| `MAX_UPLOAD_MB` | No | `8` | Largest event image accepted by `POST /api/uploads/images`. |
+| `UPLOAD_DIR` | No | `data/uploads` | Folder where images are saved when Cloudflare R2 is not configured. |
+| `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` | No | *Empty* | Cloudflare R2 bucket for event images. Leave them empty for local development: images then go to `UPLOAD_DIR` and are served at `http://localhost:8000/uploads/...`. |
 | `LOG_LEVEL` | No | `INFO` | Python logging level (`DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL`). |
 | `LOG_FILE` | No | `logs/agent.log` | Path for the rotating JSON-structured log file (5 MB per file, 3 backups). |
 
 > [!NOTE]
-> The frontend reads the backend address from `NEXT_PUBLIC_API_URL` (for example in `frontend/.env.local`). Use `http://localhost:8000` for local development.
+> The frontend reads the backend address from `NEXT_PUBLIC_API_URL` (for example in `frontend/.env.local`). Use `http://localhost:8000/api` for local development: the address of the backend followed by `/api`.
 
 ---
 
@@ -316,10 +320,11 @@ All tests should pass.
 
 ### 5. Frontend UI Verification
 Open [http://localhost:3000](http://localhost:3000) in your browser:
-- You should be automatically redirected to `/dashboard`.
-- The top navigation bar should display the branding **"EventAI Portal"** and user status.
-- The sidebar should display navigation groups ("Main Menu" and "Admin & Observability").
-- Selecting sidebar links should route without 404 errors (displaying placeholder stub content).
+- The home page opens without a log in: a photo banner, upcoming events, and a map of India with a dot per city.
+- The navigation bar shows **EventAI**, links to Events and Venues, and Log in / Sign up.
+- Opening an event and choosing to register asks you to log in, then returns you to that event.
+- The assistant box near the top of the home page answers a question such as "Which events are in Bengaluru?" and lists the tools it ran.
+- [http://localhost:3000/admin/login](http://localhost:3000/admin/login) opens the separate host console log in.
 
 ---
 
@@ -331,15 +336,16 @@ To prevent confusion, review what is currently implemented versus planned:
 | :--- | :--- | :--- |
 | **Authentication** | ✅ **IMPLEMENTED** | Register, login, JWT, `ADMIN` and `USER` roles (`backend/api/auth.py`, `backend/core/security.py`). |
 | **REST APIs** | ✅ **IMPLEMENTED** | Events, venues, registrations, and user management (`backend/api/`, `backend/services/`). |
+| **Event Images** | ✅ **IMPLEMENTED** | Admin upload, WebP conversion, Cloudflare R2 or local folder storage (`backend/api/uploads.py`, `backend/services/image_service.py`, `backend/services/storage.py`). |
 | **Database** | ✅ **IMPLEMENTED** | PostgreSQL through SQLAlchemy with Alembic migrations and a seed script (`backend/models/`, `backend/database/`). |
 | **Agent Core (LangGraph)** | ✅ **IMPLEMENTED** | Stateful agent graph with Groq reasoning, tool executor, output formatter, and error handler (`backend/agent/`). Acts for the logged-in user. |
-| **Agent Tools** | ✅ **IMPLEMENTED** | 9 tools that call the same services as the REST API (`backend/tools/`). |
+| **Agent Tools** | ✅ **IMPLEMENTED** | 13 tools that call the same services as the REST API (`backend/tools/`). Each chat reply lists the tools that ran. |
 | **RAG Knowledge Base** | ✅ **IMPLEMENTED** | Semantic search over 5 policy documents stored in PostgreSQL with pgvector, embedded locally with `bge-small-en-v1.5` (`backend/rag/knowledge.py`). |
 | **CORS Middleware** | ✅ **IMPLEMENTED** | The origins in `CORS_ORIGINS` may call the API from a browser. |
 | **Docker** | ✅ **IMPLEMENTED** | `docker-compose.yml` runs PostgreSQL, the backend, and the frontend. |
-| **Frontend Shell** | ✅ **IMPLEMENTED** | Responsive Navbar and Sidebar with routing structure (`frontend/src/components/layout/`). |
-| **Frontend Content Pages** | 🟡 **IN PROGRESS** | Several pages are built with sample data. Pages are not yet connected to the API. |
-| **Agent Run History** | 🟡 **IN PROGRESS** | Tables exist; runs are currently logged to a file and returned in the chat response. |
+| **Frontend Shell** | ✅ **IMPLEMENTED** | Public site with a navigation bar and the assistant button, plus a separate host console under `/admin`. |
+| **Frontend Content Pages** | ✅ **IMPLEMENTED** | Every page reads from the API. The assistant is on every page and shows each tool it runs. |
+| **Agent Run History** | ✅ **IMPLEMENTED** | Every chat turn and its tool calls are saved, and hosts see them under Agent activity. |
 | **Policy documents as files** | ⏳ **PLANNED** | The policy texts are still written inside the code; they will move to files with a loader. |
 
 ---

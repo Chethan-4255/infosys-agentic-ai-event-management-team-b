@@ -40,22 +40,24 @@ infosys-agentic-ai-event-management-team-b/
 │   ├── public/               # Static icons, SVG assets, public images
 │   ├── src/
 │   │   ├── app/              # Next.js 16 App Router pages and route layouts
-│   │   │   ├── (auth)/       # Authentication route group: /login, /register
-│   │   │   ├── (main)/       # Main application layout with Navbar & Sidebar
-│   │   │   │   ├── admin/    # Admin views: /admin/users, /admin/agent-activity
-│   │   │   │   ├── dashboard/# /dashboard view
+│   │   │   ├── (auth)/       # Attendee log in and sign up: /login, /register
+│   │   │   ├── (site)/       # Public site with the navigation bar and the assistant button
+│   │   │   │   ├── page.tsx  # / home page
 │   │   │   │   ├── events/   # /events list and /events/[id] detail view
-│   │   │   │   ├── venues/   # /venues availability view
-│   │   │   │   ├── registrations/ # /registrations view
-│   │   │   │   └── ai-assistant/  # /ai-assistant interactive chat interface
-│   │   │   ├── globals.css   # Global styles & Tailwind CSS v4 directives
-│   │   │   ├── layout.tsx    # Root layout with font definitions
-│   │   │   └── page.tsx      # Root index (redirects to /dashboard)
-│   │   └── components/       # Reusable React UI components
-│   │       ├── layout/       # App shell components (Navbar.tsx, Sidebar.tsx)
-│   │       ├── events/       # Event cards, forms, filters (Planned)
-│   │       ├── venues/       # Venue cards, schedule grids (Planned)
-│   │       └── chat/         # Chat message feed, input bar (Planned)
+│   │   │   │   ├── venues/   # /venues
+│   │   │   │   └── registrations/ # /registrations, a user's own registrations
+│   │   │   ├── admin/        # Host console: /admin/login, /admin, /admin/events, /admin/users, /admin/agent-activity
+│   │   │   ├── globals.css   # Design tokens & Tailwind CSS v4 component classes
+│   │   │   └── layout.tsx    # Root layout with font definitions
+│   │   ├── components/       # Reusable React UI components
+│   │   │   ├── site/         # SiteHeader.tsx, SiteFooter.tsx, ChatWidget.tsx, ToolSteps.tsx
+│   │   │   ├── home/         # The map of India on the home page
+│   │   │   ├── events/       # Event card, event details, registration box
+│   │   │   ├── venues/       # Venue card
+│   │   │   ├── ui/           # Photo.tsx
+│   │   │   └── admin/        # AdminShell.tsx
+│   │   ├── services/         # Every call to the API
+│   │   └── data/             # City coordinates and map data
 │   ├── package.json          # Frontend dependencies & npm scripts
 │   └── tsconfig.json         # Strict TypeScript configuration
 └── docs/                     # Architectural, database, API, and development docs
@@ -70,7 +72,7 @@ infosys-agentic-ai-event-management-team-b/
 - **Adding a new database table?** Add a model in `backend/models/`, then create a migration with `uv run alembic revision --autogenerate -m "..."`. Put queries and rules in `backend/services/`.
 - **Adding a new policy document for RAG?** Add the text to `DEFAULT_KNOWLEDGE_DOCUMENTS` in `backend/rag/knowledge.py` or place a markdown file in `backend/documents/`.
 - **Adding a new UI component?** Place it inside `frontend/src/components/<category>/<ComponentName>.tsx`.
-- **Adding a new route?** Place it inside `frontend/src/app/(main)/<route-name>/page.tsx`.
+- **Adding a new route?** A public page goes in `frontend/src/app/(site)/<route-name>/page.tsx`, a host page in `frontend/src/app/admin/(console)/<route-name>/page.tsx`.
 
 ---
 
@@ -150,8 +152,8 @@ Because 6 team members work on different modules simultaneously, certain files a
 | `backend/models/` and `backend/database/migrations/` | Database, Backend, Tools, Auth | Define the database schema and how it changes. | **Notify Database Lead**. Every model change needs a migration in the same pull request. |
 | `backend/agent/nodes.py` | Agentic AI, Tools, RAG | Contains `ALL_TOOLS` list, `TOOLS_BY_NAME`, intent classifier, and LLM reasoning node. | **Notify Agent Lead**. When adding a new tool, only append your tool to `ALL_TOOLS`. Do not modify other tool bindings or prompts without discussion. |
 | `backend/api/chat.py` | Backend, Agent, Observability, Auth | FastAPI application entry point, route definitions (`/api/chat`, `/health`), and lifespan handlers. | **Notify Backend Lead**. Any middleware (CORS, Auth) or route changes must preserve existing request/response contracts. |
-| `frontend/src/components/layout/Navbar.tsx` | Frontend, Auth | Displays portal branding, notifications, user profile, and logout actions. | Coordinate with Auth team when replacing static "Intern User" with dynamic session state. |
-| `frontend/src/components/layout/Sidebar.tsx` | Frontend, All Subsystems | Contains main navigation items and admin route links for all 6 pages. | If adding or modifying sidebar navigation paths, ensure the route page stub exists before merging. |
+| `frontend/src/components/site/SiteHeader.tsx` | Frontend, Auth | The public navigation bar: page links, log in and sign up, the user's name and log out. | Coordinate with Auth team when changing how the logged-in user is read. |
+| `frontend/src/components/admin/AdminShell.tsx` | Frontend, All Subsystems | The host console frame: its side navigation and the ADMIN access check. | If adding a navigation link, make sure the page exists before merging. |
 
 ---
 

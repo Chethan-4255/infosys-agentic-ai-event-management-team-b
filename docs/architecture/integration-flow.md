@@ -28,7 +28,7 @@ The frontend and backend run as distinct services communicating over HTTP/JSON:
 │       FastAPI REST Service      │
 │  - CORS Middleware              │
 │  - LangGraph Agent Engine       │
-│  - PostgreSQL & ChromaDB        │
+│  - PostgreSQL with pgvector     │
 └─────────────────────────────────┘
 ```
 
@@ -62,19 +62,19 @@ app.add_middleware(
 
 ## 3. Integration Sequence Flows
 
-### Flow 1: Conversational Turn via `/ai-assistant`
+### Flow 1: Conversational Turn via the Assistant Widget
 
-When a user interacts with the AI Assistant chat interface:
+When a user sends a message from the assistant button shown on every public page:
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Attendee as User / Attendee
-    participant UI as Next.js AI Assistant (/ai-assistant)
+    participant UI as Next.js Assistant Widget
     participant API as FastAPI POST /api/chat
     participant Graph as LangGraph Orchestrator
     participant Model as Groq LLM Inference
-    participant Store as PostgreSQL / ChromaDB
+    participant Store as PostgreSQL (pgvector)
 
     Attendee->>UI: Types: "What events are happening this week?"
     UI->>UI: Append user bubble to local chat state
@@ -113,7 +113,7 @@ sequenceDiagram
     participant Tools as Event & Venue Tools
     participant DB as PostgreSQL (row locks)
 
-    Organizer->>UI: "Book Innovation Hub on 2026-12-15 from 10:00 to 14:00 for 50 people"
+    Organizer->>UI: "Book T-Hub Innovation Hall on 2026-12-15 from 10:00 to 14:00 for 50 people"
     UI->>API: POST /api/chat { message, session_id }
     API->>Graph: run_agent_turn(...)
     Graph->>Tools: check_venue_availability(venue_id=2, 10:00, 14:00)
@@ -142,16 +142,17 @@ sequenceDiagram
     participant UI as Next.js UI
     participant API as FastAPI Backend
     participant Graph as LangGraph
-    participant Chroma as ChromaDB Vector Store
+    participant KB as PostgreSQL Knowledge Base (pgvector)
 
-    Attendee->>UI: "Can I get a refund if I cancel 3 days prior?"
+    Attendee->>UI: "Can I cancel my registration 3 days before the event?"
     UI->>API: POST /api/chat { message, session_id }
     API->>Graph: run_agent_turn(...)
-    Graph->>Chroma: search_event_knowledge(query="refund policy cancel 3 days")
-    Chroma->>Chroma: Compute cosine similarity on local ONNX embeddings
-    Chroma-->>Graph: Matching chunk from 'registration_refund_policy.md' (50% refund)
+    Graph->>Graph: Embed the question locally (bge-small-en-v1.5 through fastembed)
+    Graph->>KB: search_event_knowledge(query="cancel registration before event")
+    KB->>KB: Order knowledge_chunks by cosine distance to the question
+    KB-->>Graph: Matching chunk from 'registration_policy.md' (cancel any time before the start)
     Graph->>Graph: LLM synthesizes answer with policy citation
-    Graph-->>API: AgentResponse(answer="...", sources=["registration_refund_policy.md"])
+    Graph-->>API: AgentResponse(answer="...", sources=["registration_policy.md"])
     API-->>UI: HTTP 200 OK
     UI-->>Attendee: Answer rendered with clickable source badge
 ```
