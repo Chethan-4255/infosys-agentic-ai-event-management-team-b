@@ -15,6 +15,28 @@ from database.base import Base
 from database.session import create_db_engine, get_db
 
 
+@pytest.fixture(autouse=True)
+def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep every test away from the developer's own LLM settings in backend/.env.
+
+    The keys are set to empty, not removed, so that loading .env later in the test
+    run cannot put the real ones back. A test that needs a provider sets its own.
+    """
+    monkeypatch.setenv("LLM_PROVIDER", "groq")
+    for name in ("GROQ_API_KEY", "OPENAI_API_KEY", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(name, "")
+
+
+@pytest.fixture(autouse=True)
+def fresh_guest_message_counts() -> Iterator[None]:
+    """Start every test with no guest messages counted against the chat limit."""
+    from services import chat_limits
+
+    chat_limits._guest_messages.clear()
+    yield
+    chat_limits._guest_messages.clear()
+
+
 @pytest.fixture()
 def db_engine() -> Iterator[Engine]:
     """Provide a fresh in-memory SQLite database with all tables created."""
@@ -47,7 +69,7 @@ def client(db_engine: Engine) -> Iterator[TestClient]:
     """Provide an API test client whose requests use the isolated test database.
 
     The client is created without running the app's startup code, so tests do not
-    need a Groq API key or the ChromaDB knowledge base.
+    need an LLM API key or the knowledge base.
     """
     # Imported here because loading the app also loads the agent, which is slow.
     from api.chat import app
