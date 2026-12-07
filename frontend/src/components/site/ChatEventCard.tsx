@@ -20,6 +20,7 @@ export default function ChatEventCard({
   onRegister?: (event: EventItem) => void;
 }) {
   const seats = seatsLabel(event);
+  const price = eventPriceLabel(event);
   const place = event.city ? `${event.venue}, ${event.city}` : event.venue;
 
   return (
@@ -40,7 +41,7 @@ export default function ChatEventCard({
             }`}
           >
             {seats.text}
-            {event.status === "UPCOMING" && <span className="font-normal text-ink-2"> · {eventPriceLabel(event)}</span>}
+            {event.status === "UPCOMING" && price && <span className="font-normal text-ink-2"> · {price}</span>}
           </p>
         </div>
       </Link>

@@ -38,8 +38,13 @@ export function priceLabel(price: number): string {
   return price === 0 ? "Free" : `₹${price.toLocaleString("en-IN")}`;
 }
 
-/** What an event costs, for a card: "Free", "₹499", or "From ₹199" when the tickets differ. */
+/**
+ * What an event costs, for a card: "Free", "₹499", or "From ₹199" when the tickets differ.
+ * Empty when the price is not known: chat cards saved in the browser before events had
+ * ticket types carry no ticket list.
+ */
 export function eventPriceLabel(event: EventItem): string {
+  if (!Array.isArray(event.ticketTypes)) return "";
   const prices = event.ticketTypes.map((ticket) => ticket.price);
   if (prices.length === 0) return "Free";
   const lowest = Math.min(...prices);
