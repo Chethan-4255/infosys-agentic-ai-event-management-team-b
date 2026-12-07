@@ -190,7 +190,7 @@ The state boundaries come from [india-state-boundries-geojson](https://github.co
 
 1. In Vercel choose **Add New > Project** and import the repository.
 2. Set **Root Directory** to `frontend`. Vercel detects Next.js and needs no other build setting.
-3. Add the environment variable `NEXT_PUBLIC_API_URL` with the address of the API followed by `/api`, for example `https://event-management-api.onrender.com/api`.
+3. Add the environment variable `NEXT_PUBLIC_API_URL` with the address of the API followed by `/api`, for this project `https://event-ai-infosys.onrender.com/api`. The live site is [event-ai-infosys.vercel.app](https://event-ai-infosys.vercel.app).
 4. Deploy. Then add the Vercel address to `CORS_ORIGINS` on the API, or the browser will block its requests.
 
 Values that start with `NEXT_PUBLIC_` are built into the site, so redeploy after changing one.

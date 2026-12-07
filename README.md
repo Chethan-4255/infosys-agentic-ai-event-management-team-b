@@ -12,6 +12,11 @@ An event management web application with an AI assistant that carries out reques
 
 Built by **Team B** for the **Infosys Springboard AI Internship**.
 
+- **Live site:** [event-ai-infosys.vercel.app](https://event-ai-infosys.vercel.app)
+- **API:** [event-ai-infosys.onrender.com](https://event-ai-infosys.onrender.com) (interactive docs at [/docs](https://event-ai-infosys.onrender.com/docs))
+
+The API runs on Render's free plan, which sleeps after about 15 minutes without requests, so the first page load after a pause can take close to a minute.
+
 > [!NOTE]
 > This is an internship project under active development. See [Current Status](#current-status) for what works today.
 
@@ -283,7 +288,7 @@ Set the services up in this order, because each one needs a value from the one b
 | Variable | Value |
 | :--- | :--- |
 | `DATABASE_URL` | The Supabase pooler connection string with the database password filled in. `postgresql://...` is accepted as it is |
-| `CORS_ORIGINS` | The address of the Vercel site, for example `https://your-project.vercel.app` |
+| `CORS_ORIGINS` | The address of the Vercel site: `https://event-ai-infosys.vercel.app` |
 | `ANTHROPIC_API_KEY` | Claude key for the AI assistant |
 | `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`, `R2_BUCKET`, `R2_PUBLIC_BASE_URL` | From the Cloudflare step |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | Email and password (8 characters or more) of the first admin account |
@@ -297,7 +302,7 @@ On the free plan the service sleeps after about 15 minutes without requests, so 
 ### 4. Vercel (frontend)
 
 1. Import the repository and set **Root Directory** to `frontend`. Vercel detects Next.js by itself.
-2. Add the environment variable `NEXT_PUBLIC_API_URL`: the address of the Render service followed by `/api`, for example `https://event-management-api.onrender.com/api`.
+2. Add the environment variable `NEXT_PUBLIC_API_URL`: the address of the Render service followed by `/api`, for this project `https://event-ai-infosys.onrender.com/api`.
 3. Deploy, then put the address Vercel gives the site into `CORS_ORIGINS` on Render.
 
 `NEXT_PUBLIC_API_URL` is built into the site, so redeploy on Vercel after changing it.
