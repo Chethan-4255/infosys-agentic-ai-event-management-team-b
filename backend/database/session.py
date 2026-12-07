@@ -23,7 +23,7 @@ from sqlalchemy import Engine, create_engine, event
 from sqlalchemy.orm import Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from core.config import get_settings
+from core.config import PSYCOPG_URL_PREFIX, get_settings, normalize_database_url
 from observability.logger import get_logger
 
 logger = get_logger("database.session")
@@ -42,9 +42,15 @@ def create_db_engine(database_url: str | None = None) -> Engine:
     PostgreSQL is the application database. SQLite URLs are also supported so the
     test suite can run without a database server.
     """
-    url = database_url or get_settings().database_url
+    url = normalize_database_url(database_url or get_settings().database_url)
     if not url.startswith("sqlite"):
-        return create_engine(url, pool_pre_ping=True)
+        connect_args: dict[str, Any] = {}
+        if url.startswith(PSYCOPG_URL_PREFIX):
+            # Hosted poolers in transaction mode (Supabase on port 6543, PgBouncer) give
+            # each transaction a different server connection, so a statement prepared on
+            # one is missing on the next. Turning prepared statements off works everywhere.
+            connect_args["prepare_threshold"] = None
+        return create_engine(url, pool_pre_ping=True, connect_args=connect_args)
 
     options: dict[str, Any] = {"connect_args": {"check_same_thread": False}}
     if url in ("sqlite://", "sqlite:///:memory:"):

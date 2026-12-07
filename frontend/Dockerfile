@@ -1,7 +1,7 @@
 # Frontend image: Next.js application served with `next start`.
 #
 # Build and run on its own:
-#   docker build -t event-frontend --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000 .
+#   docker build -t event-frontend --build-arg NEXT_PUBLIC_API_URL=http://localhost:8000/api .
 #   docker run -p 3000:3000 event-frontend
 #
 # Usually started through docker-compose.yml in the repository root instead.
@@ -20,7 +20,7 @@ COPY . .
 
 # NEXT_PUBLIC_* values are fixed into the browser bundle at build time, so the
 # backend URL must be given here and not when the container starts.
-ARG NEXT_PUBLIC_API_URL=http://localhost:8000
+ARG NEXT_PUBLIC_API_URL=http://localhost:8000/api
 ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL \
     NEXT_TELEMETRY_DISABLED=1
 RUN npm run build

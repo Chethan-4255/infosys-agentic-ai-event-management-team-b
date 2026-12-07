@@ -13,6 +13,7 @@ from core.config import (
     DEV_JWT_SECRET,
     Settings,
     get_settings,
+    normalize_database_url,
 )
 
 SETTING_ENV_VARS = (
@@ -22,6 +23,13 @@ SETTING_ENV_VARS = (
     "JWT_ALGORITHM",
     "ACCESS_TOKEN_EXPIRE_MINUTES",
     "CORS_ORIGINS",
+    "MAX_UPLOAD_MB",
+    "UPLOAD_DIR",
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET",
+    "R2_PUBLIC_BASE_URL",
 )
 
 
@@ -67,6 +75,68 @@ def test_blank_environment_variable_falls_back_to_default(
     clean_env.setenv("DATABASE_URL", "")
 
     assert load_settings().database_url == DEFAULT_DATABASE_URL
+
+
+@pytest.mark.parametrize(
+    ("given", "expected"),
+    [
+        (
+            "postgres://user:pw@db.example.com:5432/app",
+            "postgresql+psycopg://user:pw@db.example.com:5432/app",
+        ),
+        (
+            "postgresql://postgres.abcd:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres",
+            "postgresql+psycopg://postgres.abcd:pw@aws-0-ap-south-1.pooler.supabase.com:6543/postgres",
+        ),
+        (
+            "  postgresql://user:pw@host/app?sslmode=require  ",
+            "postgresql+psycopg://user:pw@host/app?sslmode=require",
+        ),
+        (
+            "postgresql+psycopg://user:pw@host/app",
+            "postgresql+psycopg://user:pw@host/app",
+        ),
+        ("sqlite:///./data/local.db", "sqlite:///./data/local.db"),
+        ("sqlite://", "sqlite://"),
+    ],
+)
+def test_hosted_postgres_urls_are_pointed_at_psycopg(given: str, expected: str) -> None:
+    assert normalize_database_url(given) == expected
+
+
+def test_database_url_from_the_environment_is_normalised(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("DATABASE_URL", "postgres://user:pw@db.example.com:5432/app")
+
+    assert load_settings().database_url == "postgresql+psycopg://user:pw@db.example.com:5432/app"
+
+
+def test_uploads_default_to_local_disk_with_an_8_mb_limit(clean_env: pytest.MonkeyPatch) -> None:
+    settings = load_settings()
+
+    assert settings.max_upload_mb == 8
+    assert settings.upload_dir == "data/uploads"
+    assert settings.r2_is_configured is False
+
+
+def test_r2_is_configured_only_when_every_value_is_set(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("R2_ACCOUNT_ID", "0123456789abcdef0123456789abcdef")
+    clean_env.setenv("R2_ACCESS_KEY_ID", "test-access-key")
+    clean_env.setenv("R2_SECRET_ACCESS_KEY", "test-secret-key")
+    clean_env.setenv("R2_BUCKET", "event-images")
+    assert load_settings().r2_is_configured is False
+
+    clean_env.setenv("R2_PUBLIC_BASE_URL", " https://img.example.com/ ")
+    settings = load_settings()
+
+    assert settings.r2_is_configured is True
+    assert settings.r2_public_base_url == "https://img.example.com"
+
+
+def test_upload_limit_must_be_positive(clean_env: pytest.MonkeyPatch) -> None:
+    clean_env.setenv("MAX_UPLOAD_MB", "0")
+
+    with pytest.raises(ValidationError):
+        load_settings()
 
 
 def test_cors_origins_are_split_on_commas(clean_env: pytest.MonkeyPatch) -> None:

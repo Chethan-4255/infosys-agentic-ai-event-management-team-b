@@ -1,0 +1,78 @@
+# Render Blueprint for the backend API.
+#
+# In the Render dashboard choose New > Blueprint and pick this repository. Render
+# builds backend/Dockerfile and asks for every value marked "sync: false" below.
+# The frontend is deployed on Vercel and the database is on Supabase, so only the
+# API is described here.
+
+services:
+  - type: web
+    name: event-management-api
+    runtime: docker
+    plan: free
+    region: singapore
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeployTrigger: commit
+    envVars:
+      - key: APP_ENV
+        value: production
+
+      # Supabase connection string (Project Settings > Database > Connection string).
+      # Either pooler works; postgresql:// is accepted as it is.
+      - key: DATABASE_URL
+        sync: false
+
+      # Render creates a random secret the first time. Tokens stay valid across deploys.
+      - key: JWT_SECRET_KEY
+        generateValue: true
+
+      # Address of the Vercel site, e.g. https://your-project.vercel.app
+      # Separate several addresses with commas.
+      - key: CORS_ORIGINS
+        sync: false
+
+      # The assistant runs on Claude. Hosts chat on ANTHROPIC_MODEL; visitors,
+      # attendees and the step that labels each reply use ANTHROPIC_SMALL_MODEL.
+      - key: LLM_PROVIDER
+        value: anthropic
+      - key: ANTHROPIC_API_KEY
+        sync: false
+      - key: ANTHROPIC_MODEL
+        value: claude-sonnet-5-5
+      - key: ANTHROPIC_SMALL_MODEL
+        value: claude-haiku-5-5
+
+      # Messages to the assistant per window (hosts have no limit). These are the defaults.
+      - key: CHAT_LIMIT_WINDOW_HOURS
+        value: 6
+      - key: CHAT_LIMIT_PER_USER
+        value: 50
+      - key: CHAT_LIMIT_PER_GUEST
+        value: 20
+      - key: CHAT_LIMIT_ALL_GUESTS
+        value: 300
+
+      # Cloudflare R2 bucket for event images. Without these, uploads are kept on the
+      # container's disk and are lost on every deploy.
+      - key: R2_ACCOUNT_ID
+        sync: false
+      - key: R2_ACCESS_KEY_ID
+        sync: false
+      - key: R2_SECRET_ACCESS_KEY
+        sync: false
+      - key: R2_BUCKET
+        sync: false
+      - key: R2_PUBLIC_BASE_URL
+        sync: false
+      - key: MAX_UPLOAD_MB
+        value: 8
+
+      # First host (ADMIN) account, created on start when both are set.
+      # The password needs at least 8 characters. Both can be removed afterwards.
+      - key: SEED_ADMIN_EMAIL
+        sync: false
+      - key: SEED_ADMIN_PASSWORD
+        sync: false

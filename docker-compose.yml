@@ -5,9 +5,10 @@
 #   Frontend   http://localhost:3000
 #   API docs   http://localhost:8000/docs
 #
-# Before the first run, copy backend/.env.example to backend/.env and set GROQ_API_KEY
-# and JWT_SECRET_KEY. The database settings below can be overridden from your shell
-# or from a .env file next to this file (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB).
+# Before the first run, copy backend/.env.example to backend/.env and set an LLM key
+# (ANTHROPIC_API_KEY or GROQ_API_KEY, with LLM_PROVIDER) and JWT_SECRET_KEY. The database
+# settings below can be overridden from your shell or from a .env file next to this file
+# (POSTGRES_USER, POSTGRES_PASSWORD, POSTGRES_DB).
 
 services:
   db:
@@ -39,6 +40,9 @@ services:
       CORS_ORIGINS: http://localhost:3000,http://127.0.0.1:3000
     ports:
       - "8000:8000"
+    volumes:
+      # Uploaded event images, kept between restarts when Cloudflare R2 is not configured.
+      - uploads_data:/app/data/uploads
     depends_on:
       db:
         condition: service_healthy
@@ -48,7 +52,7 @@ services:
       context: ./frontend
       args:
         # The browser calls the API on the host machine's published port.
-        NEXT_PUBLIC_API_URL: http://localhost:8000
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api
     ports:
       - "3000:3000"
     depends_on:
@@ -56,3 +60,4 @@ services:
 
 volumes:
   postgres_data:
+  uploads_data:

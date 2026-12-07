@@ -71,3 +71,6 @@ yarn-error.log*
 # TypeScript
 *.tsbuildinfo
 next-env.d.ts
+
+# API keys kept beside the project for local tooling
+*.key
