@@ -1,4 +1,4 @@
-"""Participant registration and cancellation tools.
+"""Participant registration tools: register, cancel, and list the user's registrations.
 
 Each tool is a thin wrapper: it works out which user account the request is for,
 calls the registration service (the same code the REST API uses), and returns
@@ -25,7 +25,7 @@ from observability.logger import get_logger, log_execution
 from services import event_service, registration_service
 from services.auth_service import get_user_by_email
 from services.exceptions import NotFoundError, PermissionDeniedError, ServiceError
-from tools.serializers import error_result, registration_to_dict
+from tools.serializers import error_result, my_registration_to_dict, registration_to_dict
 
 logger = get_logger("tools.registrations")
 
@@ -220,3 +220,27 @@ def cancel_registration(
         except Exception as exc:
             logger.exception("Unexpected error in cancel_registration")
             return {"success": False, "error": f"Failed to cancel registration: {exc}"}
+
+
+@tool
+def list_my_registrations() -> dict[str, Any]:
+    """List the logged-in user's registrations, newest first, including cancelled ones.
+
+    Each one has the event title, start and end time, venue name, and status.
+    """
+    with log_execution(logger, "tool.list_my_registrations"):
+        try:
+            actor = require_agent_user()
+            with session_scope() as session:
+                found = [
+                    my_registration_to_dict(registration)
+                    for registration in registration_service.list_user_registrations(
+                        session, actor.id
+                    )
+                ]
+            return {"success": True, "data": {"count": len(found), "registrations": found}}
+        except ServiceError as exc:
+            return error_result(exc)
+        except Exception as exc:
+            logger.exception("Unexpected error in list_my_registrations")
+            return {"success": False, "error": f"Failed to list registrations: {exc}"}

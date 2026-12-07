@@ -95,6 +95,39 @@ def test_list_venues_is_sorted_and_hides_inactive_by_default(db_session: Session
     ]
 
 
+def test_list_venues_filters_by_place_and_capacity(db_session: Session) -> None:
+    make_venue(
+        db_session, name="HITEX Exhibition Centre", location="Izzat Nagar, Hyderabad, Telangana",
+        capacity=2000,
+    )
+    make_venue(
+        db_session, name="T-Hub Innovation Hall", location="Raidurg, Hyderabad, Telangana",
+        capacity=400,
+    )
+    make_venue(
+        db_session, name="Nehru Centre Hall", location="Worli, Mumbai, Maharashtra", capacity=700
+    )
+    make_venue(
+        db_session, name="Old Hyderabad Hall", location="Abids, Hyderabad, Telangana",
+        is_active=False,
+    )
+    db_session.commit()
+
+    def names(**filters: object) -> list[str]:
+        return [venue.name for venue in list_venues(db_session, **filters)]
+
+    assert names(location="hyderabad") == ["HITEX Exhibition Centre", "T-Hub Innovation Hall"]
+    assert names(location="Hyderabad", min_capacity=500) == ["HITEX Exhibition Centre"]
+    assert names(location="nehru") == ["Nehru Centre Hall"]
+    assert names(min_capacity=700) == ["HITEX Exhibition Centre", "Nehru Centre Hall"]
+    assert names(location="Hyderabad", include_inactive=True) == [
+        "HITEX Exhibition Centre",
+        "Old Hyderabad Hall",
+        "T-Hub Innovation Hall",
+    ]
+    assert names(location="Jaipur") == []
+
+
 def test_get_venue_raises_when_it_does_not_exist(db_session: Session) -> None:
     with pytest.raises(NotFoundError, match="Venue 99 does not exist"):
         get_venue(db_session, 99)

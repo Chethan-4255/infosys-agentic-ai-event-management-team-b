@@ -1,13 +1,16 @@
 """Shared FastAPI dependencies: database session, logged-in user, and admin check.
 
 Usage in an endpoint:
-    from api.deps import AdminUser, CurrentUser, DbSession
+    from api.deps import AdminUser, CurrentUser, DbSession, OptionalUser
 
     @router.get("/api/registrations/me")
     def my_registrations(user: CurrentUser, db: DbSession): ...      # any logged-in user
 
     @router.post("/api/venues")
     def create_venue(data: VenueCreate, admin: AdminUser, db: DbSession): ...   # ADMIN only
+
+    @router.get("/api/venues")
+    def list_venues(user: OptionalUser, db: DbSession): ...          # public; user may be None
 """
 
 from __future__ import annotations
@@ -72,6 +75,27 @@ def get_current_user(
 
 
 CurrentUser = Annotated[User, Depends(get_current_user)]
+
+
+def get_optional_user(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
+    db: DbSession,
+) -> User | None:
+    """Return the logged-in user, or None when the request carries no access token.
+
+    For endpoints that are open to visitors but behave differently for a logged-in
+    user. A token that is sent must still be valid.
+
+    Raises:
+        HTTPException 401: an invalid or expired token, or the user no longer exists.
+        HTTPException 403: the account has been deactivated.
+    """
+    if credentials is None:
+        return None
+    return get_current_user(credentials, db)
+
+
+OptionalUser = Annotated[User | None, Depends(get_optional_user)]
 
 
 def require_admin(user: CurrentUser) -> User:

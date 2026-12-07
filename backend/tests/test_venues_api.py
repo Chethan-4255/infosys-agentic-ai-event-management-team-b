@@ -119,8 +119,42 @@ def test_only_an_admin_can_list_inactive_venues(
     assert [venue["name"] for venue in as_admin.json()] == ["Closed Hall"]
 
 
-def test_list_requires_login(client: TestClient) -> None:
-    assert client.get("/api/venues").status_code == 401
+def test_venues_can_be_read_without_logging_in(client: TestClient, db_session: Session) -> None:
+    venue = make_venue(db_session)
+    make_venue(db_session, name="Closed Hall", is_active=False)
+    db_session.commit()
+
+    listed = client.get("/api/venues")
+    with_inactive = client.get("/api/venues?include_inactive=true")
+    fetched = client.get(f"/api/venues/{venue.id}")
+
+    assert listed.status_code == 200
+    assert [item["name"] for item in listed.json()] == ["Innovation Hub"]
+    # Inactive venues are shown to admins only, so a visitor gets the same list.
+    assert [item["name"] for item in with_inactive.json()] == ["Innovation Hub"]
+    assert fetched.status_code == 200
+    assert fetched.json()["name"] == "Innovation Hub"
+
+
+def test_list_rejects_a_bad_token_and_a_suspended_account(
+    client: TestClient, db_session: Session
+) -> None:
+    suspended = make_user(db_session, email="gone@example.com", is_active=False)
+    db_session.commit()
+
+    bad_token = client.get("/api/venues", headers={"Authorization": "Bearer not-a-real-token"})
+    as_suspended = client.get("/api/venues", headers=auth_headers(suspended))
+
+    assert bad_token.status_code == 401
+    assert as_suspended.status_code == 403
+
+
+def test_changing_a_venue_still_needs_a_login(client: TestClient, db_session: Session) -> None:
+    venue = make_venue(db_session)
+    db_session.commit()
+
+    assert client.post("/api/venues", json={**NEW_VENUE, "name": "Other"}).status_code == 401
+    assert client.put(f"/api/venues/{venue.id}", json={"capacity": 10}).status_code == 401
 
 
 def test_get_returns_one_venue(client: TestClient, user: User, db_session: Session) -> None:
@@ -317,5 +351,23 @@ def test_availability_for_all_venues_shows_free_and_taken(
     ]
 
 
-def test_availability_requires_login(client: TestClient) -> None:
-    assert client.get("/api/venues/availability", params=window(TEN_AM, 1)).status_code == 401
+def test_availability_can_be_checked_without_logging_in(
+    client: TestClient, db_session: Session
+) -> None:
+    hub = make_venue(db_session, name="Innovation Hub", capacity=80)
+    make_event(db_session, hub, start_time=TEN_AM, end_time=TEN_AM + timedelta(hours=2))
+    db_session.commit()
+
+    for_all = client.get("/api/venues/availability", params=window(TEN_AM, 1))
+    for_one = client.get(f"/api/venues/{hub.id}/availability", params=window(TEN_AM, 1))
+    later = client.get(
+        f"/api/venues/{hub.id}/availability", params=window(TEN_AM + timedelta(hours=2), 1)
+    )
+
+    assert for_all.status_code == 200
+    assert [(item["venue"]["name"], item["available"]) for item in for_all.json()] == [
+        ("Innovation Hub", False)
+    ]
+    assert for_one.status_code == 200
+    assert for_one.json()["available"] is False
+    assert later.json()["available"] is True

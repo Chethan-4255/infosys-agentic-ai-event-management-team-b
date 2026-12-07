@@ -1,7 +1,7 @@
 """Venue endpoints: create, list, view, update, and check availability.
 
-Any logged-in user can view venues and check availability. Only an ADMIN can
-create or update a venue.
+Anyone can view venues and check availability, without logging in. Only an ADMIN
+can create or update a venue, or see inactive ones.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
-from api.deps import AdminUser, CurrentUser, DbSession
+from api.deps import AdminUser, DbSession, OptionalUser
 from models import Venue
 from schemas.venue import VenueAvailabilityRead, VenueCreate, VenueRead, VenueUpdate
 from services import venue_service
@@ -41,26 +41,26 @@ def create_venue(data: VenueCreate, _admin: AdminUser, db: DbSession) -> Venue:
 
 @router.get("", response_model=list[VenueRead])
 def list_venues(
-    user: CurrentUser,
+    user: OptionalUser,
     db: DbSession,
     include_inactive: Annotated[
         bool, Query(description="Also return inactive venues. Only honoured for admins.")
     ] = False,
 ) -> list[Venue]:
-    """List venues ordered by name."""
-    return venue_service.list_venues(db, include_inactive=include_inactive and user.is_admin)
+    """List venues ordered by name. Public."""
+    is_admin = user is not None and user.is_admin
+    return venue_service.list_venues(db, include_inactive=include_inactive and is_admin)
 
 
 # Declared before "/{venue_id}" so that "availability" is not read as a venue id.
 @router.get("/availability", response_model=list[VenueAvailabilityRead])
 def list_venue_availability(
-    _user: CurrentUser,
     db: DbSession,
     start_time: StartTime,
     end_time: EndTime,
     min_capacity: MinCapacity = 1,
 ) -> list[VenueAvailability]:
-    """Check every active venue that is large enough for the requested time window."""
+    """Check every active venue that is large enough for the requested time window. Public."""
     return venue_service.find_available_venues(db, start_time, end_time, min_capacity)
 
 
@@ -69,8 +69,8 @@ def list_venue_availability(
     response_model=VenueRead,
     responses={404: {"description": "The venue does not exist."}},
 )
-def get_venue(venue_id: int, _user: CurrentUser, db: DbSession) -> Venue:
-    """Return one venue."""
+def get_venue(venue_id: int, db: DbSession) -> Venue:
+    """Return one venue. Public."""
     return venue_service.get_venue(db, venue_id)
 
 
@@ -81,13 +81,12 @@ def get_venue(venue_id: int, _user: CurrentUser, db: DbSession) -> Venue:
 )
 def get_venue_availability(
     venue_id: int,
-    _user: CurrentUser,
     db: DbSession,
     start_time: StartTime,
     end_time: EndTime,
     min_capacity: MinCapacity = 1,
 ) -> VenueAvailability:
-    """Check whether one venue is free for the requested time window."""
+    """Check whether one venue is free for the requested time window. Public."""
     return venue_service.check_venue_availability(
         db, venue_id, start_time, end_time, min_capacity
     )

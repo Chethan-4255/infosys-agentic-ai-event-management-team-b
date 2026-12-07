@@ -41,7 +41,7 @@ class SearchEventsInput(BaseModel):
     )
     category: str | None = Field(
         default=None,
-        description="Optional event category filter (e.g., conference, workshop, networking).",
+        description="Optional event category filter (e.g., hackathon, ai-ml, workshop, conference).",
     )
     status: Literal["scheduled", "cancelled", "completed"] | None = Field(
         default=None,
@@ -51,6 +51,13 @@ class SearchEventsInput(BaseModel):
         default=None,
         ge=1,
         description="Optional venue ID filter.",
+    )
+    location: str | None = Field(
+        default=None,
+        description=(
+            "Optional city or venue name, for example 'Bengaluru'. "
+            "Matched against the venue's name and location, ignoring case."
+        ),
     )
     start_date: str | None = Field(
         default=None,
@@ -85,6 +92,10 @@ class CreateEventInput(BaseModel):
     description: str = Field(default="", description="Detailed event description.")
     category: str = Field(default="general", description="Event category.")
     organizer: str = Field(default="Event Team", description="Event organizer name or team.")
+    image_url: str | None = Field(
+        default=None,
+        description="Optional cover image: an http(s) address or a site path starting with '/'.",
+    )
 
 
 class UpdateEventInput(BaseModel):
@@ -99,6 +110,10 @@ class UpdateEventInput(BaseModel):
     capacity: int | None = Field(default=None, ge=1)
     category: str | None = Field(default=None)
     organizer: str | None = Field(default=None)
+    image_url: str | None = Field(
+        default=None,
+        description="New cover image address. Send an empty string to remove the image.",
+    )
 
 
 class CancelEventInput(BaseModel):
@@ -120,12 +135,20 @@ def search_events(
     category: str | None = None,
     status: Literal["scheduled", "cancelled", "completed"] | None = None,
     venue_id: int | None = None,
+    location: str | None = None,
     start_date: str | None = None,
     end_date: str | None = None,
     limit: int = 20,
 ) -> dict[str, Any]:
-    """Search for events using optional keyword, category, status, venue, and date filters."""
-    with log_execution(logger, "tool.search_events", query=query, category=category, status=status):
+    """Search for events using optional keyword, category, status, venue, city, and date filters."""
+    with log_execution(
+        logger,
+        "tool.search_events",
+        query=query,
+        category=category,
+        status=status,
+        location=location,
+    ):
         try:
             with session_scope() as session:
                 events = event_service.search_events(
@@ -134,6 +157,7 @@ def search_events(
                     category=category,
                     status=status,
                     venue_id=venue_id,
+                    location=location,
                     from_time=parse_filter_date(start_date) if start_date else None,
                     to_time=parse_filter_date(end_date, is_end=True) if end_date else None,
                     limit=limit,
@@ -157,6 +181,7 @@ def create_event(
     description: str = "",
     category: str = "general",
     organizer: str = "Event Team",
+    image_url: str | None = None,
 ) -> dict[str, Any]:
     """Create a new event after validating venue availability, capacity, and time bounds.
 
@@ -181,6 +206,7 @@ def create_event(
                 description=description,
                 category=category,
                 organizer=organizer,
+                image_url=image_url,
             )
             with session_scope() as session:
                 event = event_service.create_event(session, data, created_by=admin.id)
@@ -204,6 +230,7 @@ def update_event(
     capacity: int | None = None,
     category: str | None = None,
     organizer: str | None = None,
+    image_url: str | None = None,
 ) -> dict[str, Any]:
     """Update an existing scheduled event while preserving venue and capacity constraints.
 
@@ -221,6 +248,8 @@ def update_event(
                 "capacity": capacity,
                 "category": category,
                 "organizer": organizer,
+                # An empty string is kept: the schema reads it as "remove the image".
+                "image_url": image_url,
             }
             data = EventUpdate(**{key: value for key, value in changes.items() if value is not None})
             with session_scope() as session:

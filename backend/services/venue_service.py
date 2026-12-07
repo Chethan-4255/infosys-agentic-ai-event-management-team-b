@@ -1,6 +1,6 @@
 """Business logic for venues: create, list, update, and check availability.
 
-Used by the venue REST endpoints and by the agent's venue tool, so the rules are
+Used by the venue REST endpoints and by the agent's venue tools, so the rules are
 written once. Functions raise the errors in ``services.exceptions``.
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from database.types import as_utc, utc_now
@@ -67,11 +67,31 @@ def create_venue(session: Session, data: VenueCreate) -> Venue:
     return venue
 
 
-def list_venues(session: Session, include_inactive: bool = False) -> list[Venue]:
-    """Return venues ordered by name. Inactive venues are left out unless asked for."""
+def list_venues(
+    session: Session,
+    include_inactive: bool = False,
+    location: str | None = None,
+    min_capacity: int | None = None,
+) -> list[Venue]:
+    """Return venues ordered by name. Inactive venues are left out unless asked for.
+
+    ``location`` is matched against the venue's name and location, ignoring case, so
+    a city name finds the venues in that city. ``min_capacity`` leaves out venues
+    that hold fewer people.
+    """
     query = select(Venue).order_by(Venue.name)
     if not include_inactive:
         query = query.where(Venue.is_active.is_(True))
+    if location and location.strip():
+        place = location.strip().lower()
+        query = query.where(
+            or_(
+                func.lower(Venue.name).contains(place, autoescape=True),
+                func.lower(Venue.location).contains(place, autoescape=True),
+            )
+        )
+    if min_capacity is not None:
+        query = query.where(Venue.capacity >= min_capacity)
     return list(session.scalars(query).all())
 
 

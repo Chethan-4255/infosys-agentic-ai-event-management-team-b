@@ -14,6 +14,7 @@ from pydantic import ValidationError
 from database.types import as_utc
 from models import Event, Registration, Venue
 from schemas.event import EventRead
+from schemas.registration import RegistrationRead
 from schemas.venue import VenueBooking, VenueRead
 from services.exceptions import ServiceError
 
@@ -70,6 +71,11 @@ def registration_to_dict(registration: Registration) -> dict[str, Any]:
         "registered_at": _format(registration.registered_at),
         "cancelled_at": _format(cancelled_at) if cancelled_at else None,
     }
+
+
+def my_registration_to_dict(registration: Registration) -> dict[str, Any]:
+    """Return a user's own registration with the event's title, times, and venue name."""
+    return RegistrationRead.model_validate(registration).model_dump(mode="json")
 
 
 def _format(value: datetime) -> str:

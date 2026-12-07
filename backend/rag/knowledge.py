@@ -1,5 +1,5 @@
 """Database-backed RAG knowledge base for event policies, venue guidelines, and FAQs.
-Embeddings are generated with the BGE sentence-transformer model.
+Embeddings are generated with the BGE small model, run through fastembed (ONNX).
 """
 from __future__ import annotations
 import hashlib
@@ -15,7 +15,7 @@ from models.knowledge import KnowledgeChunk, KnowledgeDocument
 from observability.logger import get_logger, log_execution
 
 if TYPE_CHECKING:
-    from sentence_transformers import SentenceTransformer
+    from fastembed import TextEmbedding
 
 logger = get_logger("rag.knowledge")
 
@@ -33,12 +33,12 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
         "source": "venue_booking_policy.md",
         "category": "venue_policy",
         "text": (
-            "Venue Booking & Pricing Policy: Venues may be booked up to 12 months in advance. "
-            "Hourly rates apply per booked window: Grand Ballroom ($450/hr, max 300 guests), "
-            "Innovation Hub ($180/hr, max 80 guests), Executive Boardroom ($120/hr, max 25 guests), "
-            "and Rooftop Pavilion ($320/hr, max 150 guests). All bookings include 30 minutes of "
-            "complimentary setup before start time if no adjacent event conflicts. Event capacity "
-            "must never exceed the venue's maximum fire-code capacity."
+            "Venue Booking Policy: Only hosts (admin accounts) book a venue, and they do it by "
+            "creating an event at that venue. Venues may be booked up to 12 months in advance. "
+            "A venue holds one event at a time, so an event is refused when another event already "
+            "uses the venue in the same time window. Bookings include 30 minutes of setup before "
+            "the start time if no other event is next to it. An event's capacity must never exceed "
+            "the venue's maximum capacity, and a venue marked inactive cannot host new events."
         ),
     },
     {
@@ -46,24 +46,26 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
         "source": "event_cancellation_policy.md",
         "category": "cancellation_policy",
         "text": (
-            "Organizer Event Cancellation & Rescheduling Policy: Organizers cancelling an event "
-            "more than 14 days prior incur no venue cancellation fee. Cancellations between 3 and 14 "
-            "days prior incur a 25% venue reservation fee, and cancellations within 72 hours incur "
-            "a 50% fee. When an event is cancelled in the system, all confirmed participant "
-            "registrations are automatically cancelled and eligible for a full 100% ticket refund."
+            "Event Cancellation & Rescheduling Policy: Only a host can cancel or reschedule an "
+            "event. Hosts should cancel at least 3 days before the start so attendees can change "
+            "their plans. When an event is cancelled in the system, every confirmed registration "
+            "for it is cancelled automatically and attendees see it as cancelled under My "
+            "registrations. Events are free to attend, so there is no payment to return. A "
+            "cancelled event cannot be reopened; the host creates a new event instead."
         ),
     },
     {
         "id": "policy-participant-registration",
-        "source": "registration_refund_policy.md",
+        "source": "registration_policy.md",
         "category": "registration_policy",
         "text": (
-            "Participant Registration & Refund Policy: Supported ticket tiers are standard, vip, "
-            "speaker, and student. Each participant email may hold only one active confirmed "
-            "registration per event. Participants cancelling at least 7 days before the event "
-            "receive a 100% refund; cancellations 2 to 7 days before receive a 50% refund; "
-            "cancellations within 48 hours of start time are non-refundable unless the event itself "
-            "is cancelled by the organizer."
+            "Participant Registration Policy: Registration is free. There are no tickets to buy "
+            "and no payments. A person needs an account to register, and each account may hold "
+            "only one confirmed registration per event. Registration is open while the event is "
+            "scheduled and has a free seat. A participant can cancel their own registration any "
+            "time before the event starts, from My registrations or by asking the assistant, and "
+            "the seat goes back to other attendees. After cancelling, they can register again if "
+            "seats remain."
         ),
     },
     {
@@ -72,9 +74,10 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
         "category": "operations",
         "text": (
             "Catering, AV & Facility Guidelines: Final catering headcounts and dietary requests "
-            "must be submitted at least 72 hours before the event. Grand Ballroom and Innovation Hub "
-            "include 4K projection and wireless microphones. Rooftop Pavilion events must conclude "
-            "amplified audio by 22:00 UTC/local venue curfew to comply with neighborhood noise rules."
+            "must be submitted at least 72 hours before the event. Each venue lists its "
+            "facilities, such as Wi-Fi, a projector, breakout rooms and power backup, on its venue "
+            "page. Events in open-air spaces must stop amplified audio by 22:00 local time to "
+            "follow neighbourhood noise rules."
         ),
     },
     {
@@ -82,27 +85,28 @@ DEFAULT_KNOWLEDGE_DOCUMENTS: list[dict[str, Any]] = [
         "source": "accessibility_and_safety_faq.md",
         "category": "safety_accessibility",
         "text": (
-            "Accessibility, Check-in & Safety FAQ: All buildings (A, B, and C) provide elevator "
-            "access, wheelchair seating zones, and accessible restrooms. Registered attendees must "
-            "check in with their confirmation registration ID or registered email address. All "
-            "events follow our anti-harassment Code of Conduct; violations should be reported to "
-            "Event Ops immediately."
+            "Accessibility, Check-in & Safety FAQ: All venues provide step-free or lift access, "
+            "wheelchair seating zones, and accessible restrooms. Registered attendees check in "
+            "with their registration number or registered email address. All events follow our "
+            "anti-harassment Code of Conduct; violations should be reported to the event hosts "
+            "immediately."
         ),
     },
 ]
 
 
 @lru_cache(maxsize=1)
-def _get_embedding_model() -> SentenceTransformer:
+def _get_embedding_model() -> TextEmbedding:
     """Load the BGE embedding model once and reuse it.
 
-    The library is imported here, not at the top of the file, because it loads
-    PyTorch. Importing it at the top would slow down every start of the app and
-    every test run, even when no policy question is asked.
+    fastembed runs the ONNX build of the model, so PyTorch is not needed. The
+    library is still imported here, not at the top of the file, so the app and
+    the tests do not load it when no policy question is asked. The first call
+    downloads the model files.
     """
-    from sentence_transformers import SentenceTransformer
+    from fastembed import TextEmbedding
 
-    return SentenceTransformer(MODEL_NAME)
+    return TextEmbedding(model_name=MODEL_NAME)
 
 
 def _embed_texts(texts: list[str]) -> list[list[float]]:
@@ -111,12 +115,8 @@ def _embed_texts(texts: list[str]) -> list[list[float]]:
         return []
 
     model = _get_embedding_model()
-    embeddings = model.encode(
-        texts,
-        normalize_embeddings=True,
-        show_progress_bar=False,
-    )
-    return embeddings.tolist()
+    # embed() yields one numpy vector per text, already normalized to length 1.
+    return [vector.tolist() for vector in model.embed(texts)]
 
 
 def _embed_query(query: str) -> list[float]:
@@ -323,7 +323,7 @@ class KnowledgeQueryInput(BaseModel):
 
 @tool(args_schema=KnowledgeQueryInput)
 def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
-    """Search event management policies, venue guidelines, refund rules, and FAQs via RAG."""
+    """Search event management policies, venue guidelines, cancellation rules, and FAQs via RAG."""
     try:
         matches = query_knowledge_base(query=query, top_k=top_k)
 
