@@ -113,8 +113,7 @@ export default function AdminLoginPage() {
           </form>
 
           <p className="mt-6 border-t border-line pt-4 text-sm text-ink-3">
-            Host accounts are created by an existing host. Until the API is connected, any email containing
-            &ldquo;admin&rdquo; is treated as a host.
+            Host accounts are created by an existing host, under Users in the host console.
           </p>
         </div>
       </main>

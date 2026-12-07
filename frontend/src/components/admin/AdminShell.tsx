@@ -3,12 +3,14 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Activity, CalendarDays, LayoutGrid, Users } from "lucide-react";
+import { Activity, BookText, Building2, CalendarDays, LayoutGrid, Users } from "lucide-react";
 import { useAuth } from "../../context/AuthContext";
 
 const NAV = [
   { href: "/admin", label: "Overview", icon: LayoutGrid },
   { href: "/admin/events", label: "Events", icon: CalendarDays },
+  { href: "/admin/venues", label: "Venues", icon: Building2 },
+  { href: "/admin/policies", label: "Policies", icon: BookText },
   { href: "/admin/users", label: "Users", icon: Users },
   { href: "/admin/agent-activity", label: "Agent activity", icon: Activity },
 ];

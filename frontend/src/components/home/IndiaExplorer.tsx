@@ -20,35 +20,71 @@ interface Place extends MapPlace {
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString("en-IN")} ${n === 1 ? one : many}`;
 
-/** One entry per city that has an upcoming event or a venue, placed on the map. */
+/**
+ * One entry per city that has an upcoming event or a venue, placed on the map.
+ * A city's dot sits where its venues are (their stored latitude and longitude). A city
+ * whose venues have no position yet falls back to the table in cityCoords, and is left
+ * off the map when it is not in that table either.
+ */
 function buildPlaces(shape: MapShape, events: EventItem[], venues: VenueItem[]): Place[] {
-  const byCity = new Map<string, Place>();
-  const placeFor = (city: string | undefined) => {
-    const name = mapCity(city);
-    if (!name) return null;
+  type Gathering = Place & { latSum: number; lonSum: number; located: number };
+  const byCity = new Map<string, Gathering>();
+  const venueById = new Map(venues.map((venue) => [venue.id, venue]));
+
+  const placeFor = (city: string | undefined, state: string | undefined) => {
+    const raw = city?.trim();
+    if (!raw) return null;
+    const name = mapCity(raw) ?? raw;
     let place = byCity.get(name);
     if (!place) {
-      const coord = CITY_COORDS[name];
-      place = { name, state: coord.state, ...project(shape, coord.lat, coord.lon), eventCount: 0, venueCount: 0, events: [], venues: [] };
+      place = {
+        name,
+        state: state || CITY_COORDS[name]?.state || "",
+        x: 0,
+        y: 0,
+        eventCount: 0,
+        venueCount: 0,
+        events: [],
+        venues: [],
+        latSum: 0,
+        lonSum: 0,
+        located: 0,
+      };
       byCity.set(name, place);
     }
     return place;
   };
+
+  for (const venue of venues) {
+    const place = placeFor(venue.city, venue.state);
+    if (!place) continue;
+    place.venues.push(venue);
+    place.venueCount += 1;
+    if (venue.latitude !== undefined && venue.longitude !== undefined) {
+      place.latSum += venue.latitude;
+      place.lonSum += venue.longitude;
+      place.located += 1;
+    }
+  }
   for (const event of events) {
-    const place = event.status === "UPCOMING" ? placeFor(event.city) : null;
+    if (event.status !== "UPCOMING") continue;
+    const venue = venueById.get(event.venueId);
+    const place = placeFor(venue?.city ?? event.city, venue?.state ?? event.state);
     if (place) {
       place.events.push(event);
       place.eventCount += 1;
     }
   }
-  for (const venue of venues) {
-    const place = placeFor(venue.city);
-    if (place) {
-      place.venues.push(venue);
-      place.venueCount += 1;
-    }
+
+  const placed: Place[] = [];
+  for (const { latSum, lonSum, located, ...place } of byCity.values()) {
+    const fallback = CITY_COORDS[place.name];
+    const lat = located ? latSum / located : fallback?.lat;
+    const lon = located ? lonSum / located : fallback?.lon;
+    if (lat === undefined || lon === undefined) continue;
+    placed.push({ ...place, ...project(shape, lat, lon) });
   }
-  return [...byCity.values()].sort(
+  return placed.sort(
     (a, b) => b.eventCount - a.eventCount || b.venueCount - a.venueCount || a.name.localeCompare(b.name)
   );
 }

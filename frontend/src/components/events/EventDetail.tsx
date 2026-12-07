@@ -6,6 +6,7 @@ import { ArrowLeft } from "lucide-react";
 import RegistrationPanel from "./RegistrationPanel";
 import { EventPhoto } from "./EventCard";
 import { getEventById } from "../../services/eventService";
+import { getEventRules } from "../../services/knowledgeService";
 import { categoryLabel, longDate, timeRange } from "../../lib/format";
 import { useLoad } from "../../lib/useLoad";
 
@@ -30,6 +31,7 @@ export function EventDetailSkeleton() {
 export default function EventDetail({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const { data: event, loading } = useLoad(`event-${id}`, () => getEventById(id));
+  const rules = useLoad(`event-rules-${id}`, () => getEventRules(id));
 
   if (loading) return <EventDetailSkeleton />;
 
@@ -103,6 +105,24 @@ export default function EventDetail({ params }: { params: Promise<{ id: string }
               </dd>
             </div>
           </dl>
+
+          {rules.data && rules.data.length > 0 && (
+            <section className="mt-12" aria-labelledby="event-rules">
+              <h2 id="event-rules" className="text-2xl">Rules for this event</h2>
+              <p className="mt-1 text-ink-3">From the organiser and the venue. You can also ask the assistant about them.</p>
+              <div className="mt-5 space-y-3">
+                {rules.data.map((rule) => (
+                  <details key={rule.id} className="group rounded-card border border-line bg-surface p-4">
+                    <summary className="flex cursor-pointer list-none items-baseline justify-between gap-3 [&::-webkit-details-marker]:hidden">
+                      <span className="font-medium">{rule.title}</span>
+                      <span className="shrink-0 text-sm text-ink-3">{rule.appliesTo.startsWith("Venue") ? "Venue rule" : "Event rule"}</span>
+                    </summary>
+                    <p className="mt-3 text-[15px] text-ink-2">{rule.text}</p>
+                  </details>
+                ))}
+              </div>
+            </section>
+          )}
         </div>
 
         <div className="lg:col-span-5">

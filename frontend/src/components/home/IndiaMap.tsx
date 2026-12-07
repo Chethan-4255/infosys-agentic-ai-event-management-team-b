@@ -91,6 +91,9 @@ export default function IndiaMap({
   const [dragging, setDragging] = useState(false);
   const [hoverState, setHoverState] = useState<string | null>(null);
   const drag = useRef<{ id: number; startX: number; startY: number; view: MapView; moved: boolean } | null>(null);
+  // Fingers on the map, for dragging and for pinching with two fingers.
+  const pointers = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef<{ distance: number; view: MapView; x: number; y: number } | null>(null);
   const justDragged = useRef(false);
 
   useEffect(() => {
@@ -117,12 +120,57 @@ export default function IndiaMap({
     };
   }, [shape.width]);
 
-  // Drag to move the map once it is zoomed in. Mouse only: on a phone a drag scrolls the page.
-  const handlePointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
-    if (event.pointerType !== "mouse" || event.button !== 0 || view.k === 1) return;
-    drag.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, view, moved: false };
+  // Drag to move the map once it is zoomed in, with the mouse or one finger. Two fingers
+  // pinch to zoom. While the map is not zoomed in, one finger scrolls the page as usual.
+  const toMap = (clientX: number, clientY: number, svg: SVGSVGElement) => {
+    const box = svg.getBoundingClientRect();
+    return { x: (clientX - box.left) * unit, y: (clientY - box.top) * unit };
   };
+
+  const endGesture = () => {
+    const moved = drag.current?.moved || pinch.current !== null;
+    drag.current = null;
+    pinch.current = null;
+    setDragging(false);
+    if (!moved) return;
+    // The click that ends a drag should not select the state under the pointer.
+    justDragged.current = true;
+    setTimeout(() => (justDragged.current = false), 0);
+  };
+
+  const handlePointerDown = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (event.pointerType === "mouse" && event.button !== 0) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+    if (pointers.current.size === 2) {
+      const [a, b] = [...pointers.current.values()];
+      const middle = toMap((a.x + b.x) / 2, (a.y + b.y) / 2, event.currentTarget);
+      drag.current = null;
+      pinch.current = { distance: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), view, ...middle };
+      for (const id of pointers.current.keys()) event.currentTarget.setPointerCapture(id);
+      return;
+    }
+    if (pointers.current.size === 1 && view.k > 1) {
+      drag.current = { id: event.pointerId, startX: event.clientX, startY: event.clientY, view, moved: false };
+    }
+  };
+
   const handlePointerMove = (event: React.PointerEvent<SVGSVGElement>) => {
+    if (!pointers.current.has(event.pointerId)) return;
+    pointers.current.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+    const start = pinch.current;
+    if (start && pointers.current.size >= 2) {
+      const [a, b] = [...pointers.current.values()];
+      const k = start.view.k * (Math.hypot(a.x - b.x, a.y - b.y) / start.distance);
+      const middle = toMap((a.x + b.x) / 2, (a.y + b.y) / 2, event.currentTarget);
+      // Keep the spot that was between the fingers under the fingers.
+      const spotX = (start.x - start.view.x) / start.view.k;
+      const spotY = (start.y - start.view.y) / start.view.k;
+      setDragging(true);
+      onView(clampView({ k, x: middle.x - k * spotX, y: middle.y - k * spotY }, shape));
+      return;
+    }
+
     const current = drag.current;
     if (!current || current.id !== event.pointerId) return;
     const dx = event.clientX - current.startX;
@@ -135,14 +183,10 @@ export default function IndiaMap({
     }
     onView(clampView({ k: current.view.k, x: current.view.x + dx * unit, y: current.view.y + dy * unit }, shape));
   };
-  const handlePointerEnd = () => {
-    const current = drag.current;
-    drag.current = null;
-    if (!current?.moved) return;
-    setDragging(false);
-    // The click that ends a drag should not select the state under the pointer.
-    justDragged.current = true;
-    setTimeout(() => (justDragged.current = false), 0);
+
+  const handlePointerEnd = (event: React.PointerEvent<SVGSVGElement>) => {
+    pointers.current.delete(event.pointerId);
+    if (pointers.current.size === 0 || pinch.current) endGesture();
   };
 
   const zoomBy = (factor: number) => {
@@ -162,6 +206,8 @@ export default function IndiaMap({
         role="group"
         aria-label="Map of India. Each dot is a city with events or venues."
         className={`block h-auto w-full ${view.k > 1 ? (dragging ? "cursor-grabbing" : "cursor-grab") : ""}`}
+        // Zoomed in, a finger moves the map. Not zoomed, it scrolls the page, and two fingers still pinch.
+        style={{ touchAction: view.k > 1 ? "none" : "pan-y" }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerEnd}

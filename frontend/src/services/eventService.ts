@@ -1,4 +1,4 @@
-import { EventInput, EventItem, VenueItem } from "../types";
+import { EventInput, EventItem, Participant, VenueInput, VenueItem } from "../types";
 import { shortDate } from "../lib/format";
 import { ApiError, apiFetch } from "./apiClient";
 
@@ -26,6 +26,8 @@ interface ApiVenue {
   capacity: number;
   amenities: string[];
   is_active: boolean;
+  latitude: number | null;
+  longitude: number | null;
 }
 
 // Venues have no picture of their own yet, so these are shared out in turn.
@@ -82,6 +84,9 @@ function toVenue(venue: ApiVenue, upcomingEventsCount: number): VenueItem {
     imageUrl: VENUE_PHOTOS[(venue.id - 1) % VENUE_PHOTOS.length],
     mapUrl: `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${venue.name}, ${venue.location}`)}`,
     upcomingEventsCount,
+    isActive: venue.is_active,
+    latitude: venue.latitude ?? undefined,
+    longitude: venue.longitude ?? undefined,
   };
 }
 
@@ -101,8 +106,12 @@ export async function getEventById(id: string): Promise<EventItem | undefined> {
   }
 }
 
-export async function getAllVenues(): Promise<VenueItem[]> {
-  const [venues, events] = await Promise.all([apiFetch<ApiVenue[]>("/venues"), getAllEvents()]);
+/** Open venues, or every venue with `includeClosed` (hosts only; ignored for others). */
+export async function getAllVenues(includeClosed = false): Promise<VenueItem[]> {
+  const [venues, events] = await Promise.all([
+    apiFetch<ApiVenue[]>(includeClosed ? "/venues?include_inactive=true" : "/venues"),
+    getAllEvents(),
+  ]);
   const upcoming = new Map<string, number>();
   for (const event of events) {
     if (event.status === "UPCOMING") upcoming.set(event.venueId, (upcoming.get(event.venueId) ?? 0) + 1);
@@ -121,6 +130,7 @@ function toBody(input: EventInput) {
     start_time: input.startTime,
     end_time: input.endTime,
     capacity: input.capacity,
+    ...(input.organizer ? { organizer: input.organizer } : {}),
     ...(input.imageUrl ? { image_url: input.imageUrl } : {}),
   };
 }
@@ -136,4 +146,49 @@ export async function updateEvent(id: string, input: EventInput): Promise<EventI
 /** Cancel an event. Everyone registered for it is cancelled too. */
 export async function cancelEvent(id: string): Promise<void> {
   await apiFetch(`/events/${id}`, { method: "DELETE" });
+}
+
+interface ApiParticipant {
+  id: number;
+  participant_name: string;
+  participant_email: string;
+  status: string;
+  registered_at: string;
+}
+
+/** Everyone who registered for an event, newest first. Hosts only. */
+export async function getEventParticipants(eventId: string): Promise<Participant[]> {
+  const rows = await apiFetch<ApiParticipant[]>(`/events/${encodeURIComponent(eventId)}/registrations`);
+  return rows
+    .map((row) => ({
+      id: String(row.id),
+      name: row.participant_name,
+      email: row.participant_email,
+      status: row.status === "cancelled" ? ("CANCELLED" as const) : ("CONFIRMED" as const),
+      registeredAt: row.registered_at,
+    }))
+    .sort((a, b) => b.registeredAt.localeCompare(a.registeredAt));
+}
+
+function toVenueBody(input: VenueInput) {
+  return {
+    name: input.name,
+    location: input.location,
+    capacity: input.capacity,
+    amenities: input.amenities,
+    is_active: input.isActive,
+  };
+}
+
+/** Add a venue. The server looks up where it is on the map from the address. */
+export async function createVenue(input: VenueInput): Promise<VenueItem> {
+  return toVenue(await apiFetch<ApiVenue>("/venues", { method: "POST", body: JSON.stringify(toVenueBody(input)) }), 0);
+}
+
+/** Change a venue. A new name or address gets a new map position. */
+export async function updateVenue(id: string, input: VenueInput): Promise<VenueItem> {
+  return toVenue(
+    await apiFetch<ApiVenue>(`/venues/${encodeURIComponent(id)}`, { method: "PUT", body: JSON.stringify(toVenueBody(input)) }),
+    0
+  );
 }

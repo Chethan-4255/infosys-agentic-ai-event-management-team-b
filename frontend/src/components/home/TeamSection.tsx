@@ -6,8 +6,8 @@ const TEAM = [
   {
     name: "Chethan",
     github: "Chethan-4255",
-    role: "Team lead, database and login",
-    work: "Built the database, migrations and log in. As team lead, also joined the parts together, set up Docker and hosting, and fixed problems across the project.",
+    role: "Team lead, full stack",
+    work: "Built the database, migrations and log in, and worked on most of the rest of the app: the website, the AI agent and its tools, Docker and hosting. As team lead, also joined the parts together and fixed problems across the project.",
   },
   {
     name: "Eshani",

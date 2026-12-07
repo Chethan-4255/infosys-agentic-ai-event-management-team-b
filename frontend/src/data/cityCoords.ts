@@ -2,8 +2,9 @@
   Where each city sits on the map: latitude, longitude and its state.
   State names match the names in indiaStates.json.
 
-  Backend teammate: venues have no coordinates in the database yet. Once they do,
-  the map can read them from the venue instead of this table.
+  Venues now carry their own latitude and longitude, looked up from the address when
+  a host adds them, and the map uses those. This table is only the fallback for a
+  city whose venues have no position yet.
 */
 export interface CityCoord {
   lat: number;

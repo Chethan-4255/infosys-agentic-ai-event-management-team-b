@@ -47,6 +47,57 @@ export interface VenueItem {
   imageUrl: string;
   mapUrl: string;
   upcomingEventsCount: number;
+  isActive: boolean;
+  /** Where the venue is on the map. Missing when its address could not be found. */
+  latitude?: number;
+  longitude?: number;
+}
+
+/** What the host form sends to add or change a venue. */
+export interface VenueInput {
+  name: string;
+  /** Full address, ending with the city and state. */
+  location: string;
+  capacity: number;
+  amenities: string[];
+  isActive: boolean;
+}
+
+/** One person registered for an event, as hosts see it. */
+export interface Participant {
+  id: string;
+  name: string;
+  email: string;
+  status: "CONFIRMED" | "CANCELLED";
+  registeredAt: string;
+}
+
+/** A policy document the assistant answers questions from. */
+export interface PolicyDocument {
+  id: string;
+  title: string;
+  /** File name it is stored under, which the assistant names as its source. */
+  source: string;
+  category: string;
+  /** The event or venue it belongs to. Both missing means it applies to the whole site. */
+  eventId?: string;
+  venueId?: string;
+  /** "Whole site", "Venue: T-Hub Innovation Hall" or "Event: Namma Hack". */
+  appliesTo: string;
+  chunks: number;
+  words: number;
+  preview: string;
+  updatedAt: string;
+  /** The whole text, when one document was loaded. */
+  text?: string;
+}
+
+/** A rule shown on an event's public page: the event's own, or its venue's. */
+export interface EventRule {
+  id: string;
+  title: string;
+  appliesTo: string;
+  text: string;
 }
 
 /** What the admin form sends to create or change an event. */
@@ -58,6 +109,7 @@ export interface EventInput {
   startTime: string;
   endTime: string;
   capacity: number;
+  organizer?: string;
   imageUrl?: string;
 }
 

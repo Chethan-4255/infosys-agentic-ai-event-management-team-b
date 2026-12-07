@@ -80,6 +80,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
 export function useAuth() {
   const context = useContext(AuthContext);
+  // Each component reads "hydrated" itself. While React is still matching a part of the
+  // page to the HTML from the server, this is false, so that part shows the logged-out
+  // view the server sent; right after, it shows the real user. Without it, a part that
+  // hydrates late (inside Suspense) would see the user too early and not match.
+  const hydrated = useSyncExternalStore(noSubscription, () => true, () => false);
   if (!context) throw new Error("useAuth must be used inside AuthProvider");
-  return context;
+  return hydrated ? context : { ...context, user: null, ready: false };
 }

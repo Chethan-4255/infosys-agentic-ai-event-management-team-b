@@ -53,7 +53,10 @@ Sign up on `/register` to get an attendee account. A host account is made by see
 | `/registrations` | Logged-in users | The person's registrations, with cancel |
 | `/admin/login` | Everyone | Host log in |
 | `/admin` | Hosts (`ADMIN`) | Overview of events and registrations |
-| `/admin/events` | Hosts | Event list; create, change and cancel an event, with a picture upload |
+| `/admin/events` | Hosts | Event list with search and filters; create an event, with a picture upload |
+| `/admin/events/[id]` | Hosts | One event: change every detail, see who registered, manage its own policies, cancel it |
+| `/admin/venues` | Hosts | Venues: add, change, open or close, and manage each venue's policies. Each venue is placed on the map from its address |
+| `/admin/policies` | Hosts | Every policy (site-wide, venue and event), with a filter: add (typed or from a .txt/.md file), read, change, delete |
 | `/admin/users` | Hosts | User accounts: add, change role, suspend |
 | `/admin/agent-activity` | Hosts | Every message sent to the assistant and the tools it ran |
 
