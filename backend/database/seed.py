@@ -1,4 +1,4 @@
-"""Seed the database with starter venues, sample events, and an optional admin user.
+"""Seed the database with Indian tech venues, sample events, and an optional admin user.
 
 Run from the backend/ directory after applying migrations:
     uv run python -m database.seed
@@ -33,72 +33,412 @@ MIN_ADMIN_PASSWORD_LENGTH = 8
 
 SEED_VENUES: list[dict[str, Any]] = [
     {
-        "name": "Grand Ballroom",
-        "location": "Building A, Level 1",
+        "name": "Chennai Trade Centre",
+        "location": "Mount Poonamallee Rd, Nandambakkam, Chennai, Tamil Nadu",
+        "capacity": 1500,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup", "Food court"],
+        "hourly_rate": 60000.0,
+    },
+    {
+        "name": "IIT Madras Research Park Auditorium",
+        "location": "Kanagam Rd, Taramani, Chennai, Tamil Nadu",
+        "capacity": 450,
+        "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Power backup"],
+        "hourly_rate": 18000.0,
+    },
+    {
+        "name": "CODISSIA Trade Fair Complex",
+        "location": "Avinashi Rd, Coimbatore, Tamil Nadu",
+        "capacity": 1200,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
+        "hourly_rate": 40000.0,
+    },
+    {
+        "name": "Infosys Convention Centre",
+        "location": "Electronics City Phase 1, Bengaluru, Karnataka",
+        "capacity": 900,
+        "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Cafeteria"],
+        "hourly_rate": 45000.0,
+    },
+    {
+        "name": "NIMHANS Convention Centre",
+        "location": "Hosur Rd, Bengaluru, Karnataka",
+        "capacity": 750,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
+        "hourly_rate": 35000.0,
+    },
+    {
+        "name": "Infosys Mysuru Campus Auditorium",
+        "location": "Hebbal Industrial Area, Mysuru, Karnataka",
+        "capacity": 600,
+        "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Cafeteria"],
+        "hourly_rate": 25000.0,
+    },
+    {
+        "name": "HITEX Exhibition Centre",
+        "location": "Izzat Nagar, Hyderabad, Telangana",
+        "capacity": 2000,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup", "Food court"],
+        "hourly_rate": 75000.0,
+    },
+    {
+        "name": "T-Hub Innovation Hall",
+        "location": "Knowledge City, Raidurg, Hyderabad, Telangana",
+        "capacity": 400,
+        "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Power backup", "Cafeteria"],
+        "hourly_rate": 20000.0,
+    },
+    {
+        "name": "MCCIA Trade Tower Hall",
+        "location": "Senapati Bapat Rd, Pune, Maharashtra",
+        "capacity": 350,
+        "amenities": ["Wi-Fi", "Projector", "Parking", "Power backup"],
+        "hourly_rate": 15000.0,
+    },
+    {
+        "name": "Nehru Centre Hall",
+        "location": "Dr Annie Besant Rd, Worli, Mumbai, Maharashtra",
+        "capacity": 700,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
+        "hourly_rate": 50000.0,
+    },
+    {
+        "name": "Kerala Startup Mission Innovation Zone",
+        "location": "Kinfra Hi-Tech Park, Kalamassery, Kochi, Kerala",
         "capacity": 300,
-        "amenities": ["stage", "4k_projector", "sound_system", "catering_kitchen"],
-        "hourly_rate": 450.0,
+        "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Power backup", "Maker lab"],
+        "hourly_rate": 12000.0,
     },
     {
-        "name": "Innovation Hub",
-        "location": "Building B, Level 3",
-        "capacity": 80,
-        "amenities": ["whiteboards", "dual_screens", "high_speed_wifi", "video_conferencing"],
-        "hourly_rate": 180.0,
+        "name": "Technopark Park Centre Auditorium",
+        "location": "Technopark Campus, Kazhakkoottam, Thiruvananthapuram, Kerala",
+        "capacity": 500,
+        "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Power backup"],
+        "hourly_rate": 16000.0,
     },
     {
-        "name": "Executive Boardroom",
-        "location": "Building A, Level 5",
-        "capacity": 25,
-        "amenities": ["conference_phone", "4k_display", "espresso_bar"],
-        "hourly_rate": 120.0,
+        "name": "India Habitat Centre",
+        "location": "Lodhi Rd, Delhi, Delhi",
+        "capacity": 500,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
+        "hourly_rate": 40000.0,
     },
     {
-        "name": "Rooftop Pavilion",
-        "location": "Building C, Rooftop",
-        "capacity": 150,
-        "amenities": ["outdoor_lighting", "acoustic_pa", "lounge_seating"],
-        "hourly_rate": 320.0,
+        "name": "Biswa Bangla Convention Centre",
+        "location": "Action Area II, New Town, Kolkata, West Bengal",
+        "capacity": 1500,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Breakout rooms", "Parking", "Power backup"],
+        "hourly_rate": 55000.0,
+    },
+    {
+        "name": "Gujarat University Convention Centre",
+        "location": "132 Feet Ring Rd, Memnagar, Ahmedabad, Gujarat",
+        "capacity": 1000,
+        "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
+        "hourly_rate": 30000.0,
     },
 ]
 
 # Sample events are placed a few days after the seed date so they are always upcoming.
+# Hours are in UTC: 4 is 9:30 am in India and 12 is 5:30 pm. An event with "days_long"
+# ends that many days after it starts, at "end_hour". Their pictures are in the project's
+# Cloudflare R2 bucket, under seed/events/. The same files are in
+# frontend/public/images/events, where they were uploaded from.
+SEED_IMAGE_BASE_URL = "https://pub-e0b2bcebe8fc44cfb37623306f130216.r2.dev/seed/events"
+
 SEED_EVENTS: list[dict[str, Any]] = [
     {
-        "title": "Annual AI Builders Summit",
+        "title": "GenAI Build Night",
         "description": (
-            "Full-day conference covering agentic workflows, RAG architectures, "
-            "and production AI systems."
+            "An evening of building with large language models. Bring a laptop, pick a "
+            "problem statement, and demo a working agent or RAG app before the night ends. "
+            "Mentors from Bengaluru's AI community will be around to help."
         ),
-        "venue_name": "Grand Ballroom",
+        "venue_name": "NIMHANS Convention Centre",
         "days_from_now": 3,
-        "start_hour": 9,
-        "end_hour": 17,
-        "capacity": 250,
-        "category": "conference",
-        "organizer": "AI Platform Team",
-    },
-    {
-        "title": "LangGraph Hands-On Workshop",
-        "description": "Interactive engineering workshop on stateful multi-agent orchestration.",
-        "venue_name": "Innovation Hub",
-        "days_from_now": 5,
-        "start_hour": 13,
+        "start_hour": 11,
         "end_hour": 16,
-        "capacity": 60,
-        "category": "workshop",
-        "organizer": "Developer Relations",
+        "capacity": 400,
+        "category": "ai-ml",
+        "organizer": "Bengaluru AI Collective",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/genai-night.webp",
     },
     {
-        "title": "Founders & Tech Networking Mixer",
-        "description": "Evening networking reception with lightning talks and refreshments.",
-        "venue_name": "Rooftop Pavilion",
+        "title": "Protothon — National Prototyping Challenge",
+        "description": (
+            "A 36-hour hackathon where student and professional teams turn an idea into a "
+            "working prototype. Tracks cover fintech, healthtech, and sustainability, with "
+            "mentoring rounds through the night and a final demo to an industry jury."
+        ),
+        "venue_name": "Infosys Convention Centre",
+        "days_from_now": 5,
+        "days_long": 2,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 600,
+        "category": "hackathon",
+        "organizer": "Infosys Springboard",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/prototyping.webp",
+    },
+    {
+        "title": "Operation Blackout — Cybersecurity Sprint",
+        "description": (
+            "A capture-the-flag sprint on web exploitation, forensics, cryptography, and "
+            "reverse engineering. Teams of up to four defend their own services while "
+            "attacking others on a live scoreboard."
+        ),
+        "venue_name": "T-Hub Innovation Hall",
         "days_from_now": 7,
-        "start_hour": 18,
-        "end_hour": 21,
+        "start_hour": 4,
+        "end_hour": 13,
+        "capacity": 250,
+        "category": "competition",
+        "organizer": "Hyderabad Security Guild",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/cybersecurity.webp",
+    },
+    {
+        "title": "CodeClash — Competitive Programming Finals",
+        "description": (
+            "The on-site finals of the CodeClash series. The top teams from the online "
+            "rounds solve ten algorithmic problems in five hours, ICPC style, with a "
+            "frozen scoreboard for the last hour."
+        ),
+        "venue_name": "IIT Madras Research Park Auditorium",
+        "days_from_now": 9,
+        "start_hour": 4,
+        "end_hour": 11,
+        "capacity": 300,
+        "category": "competition",
+        "organizer": "IIT Madras Programming Club",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/coding-contest.webp",
+    },
+    {
+        "title": "On-Device AI for Mobile Workshop",
+        "description": (
+            "A hands-on workshop on running models on phones: quantisation, TensorFlow "
+            "Lite, and Core ML. You will leave with an Android or iOS app that classifies "
+            "images without a network connection."
+        ),
+        "venue_name": "MCCIA Trade Tower Hall",
+        "days_from_now": 11,
+        "start_hour": 5,
+        "end_hour": 11,
         "capacity": 120,
-        "category": "networking",
-        "organizer": "Community Ops",
+        "category": "workshop",
+        "organizer": "Pune Mobile Developers",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/mobile-ai.webp",
+    },
+    {
+        "title": "Campus Ideathon",
+        "description": (
+            "Students pitch ideas that solve a problem on their own campus, from mess "
+            "food waste to lab booking. No code is needed: teams work on the problem, the "
+            "user, and a one-page plan, then present to faculty and alumni mentors."
+        ),
+        "venue_name": "Infosys Mysuru Campus Auditorium",
+        "days_from_now": 13,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 450,
+        "category": "ideathon",
+        "organizer": "Mysuru Student Innovation Cell",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/ideathon.webp",
+    },
+    {
+        "title": "HackAnywhere — Hybrid Hackathon",
+        "description": (
+            "A weekend hackathon for distributed teams. Join from the Kochi hub or from "
+            "home: everything from team formation to judging runs online, and the hub "
+            "stays open through the night for those who want to build together."
+        ),
+        "venue_name": "Kerala Startup Mission Innovation Zone",
+        "days_from_now": 15,
+        "days_long": 2,
+        "start_hour": 4,
+        "end_hour": 11,
+        "capacity": 200,
+        "category": "hackathon",
+        "organizer": "Kerala Startup Mission",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/remote-hackathon.webp",
+    },
+    {
+        "title": "Founders Pitch Day",
+        "description": (
+            "Twenty early-stage startups get five minutes each in front of a panel of "
+            "founders and investors. Come to pitch, to give feedback, or to meet people "
+            "building in Mumbai. Register as a founder or as an attendee."
+        ),
+        "venue_name": "Nehru Centre Hall",
+        "days_from_now": 17,
+        "start_hour": 5,
+        "end_hour": 12,
+        "capacity": 300,
+        "category": "competition",
+        "organizer": "Mumbai Founders Circle",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/pitch.webp",
+    },
+    {
+        "title": "Open Source Contribution Weekend",
+        "description": (
+            "Two days of guided open source work. Maintainers walk first-time contributors "
+            "through setting up a project, picking a good first issue, and opening a pull "
+            "request that gets merged."
+        ),
+        "venue_name": "Technopark Park Centre Auditorium",
+        "days_from_now": 19,
+        "days_long": 2,
+        "start_hour": 4,
+        "end_hour": 11,
+        "capacity": 250,
+        "category": "workshop",
+        "organizer": "FOSS Kerala",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/open-source.webp",
+    },
+    {
+        "title": "Makers Hardware Hackathon",
+        "description": (
+            "Build something you can hold. Teams get microcontrollers, sensors, 3D "
+            "printers, and a soldering bench for 30 hours to make a working device for "
+            "agriculture, textiles, or manufacturing."
+        ),
+        "venue_name": "CODISSIA Trade Fair Complex",
+        "days_from_now": 21,
+        "days_long": 2,
+        "start_hour": 4,
+        "end_hour": 10,
+        "capacity": 500,
+        "category": "hackathon",
+        "organizer": "Coimbatore Makers Forum",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/maker.webp",
+    },
+    {
+        "title": "Data Science Bootcamp",
+        "description": (
+            "A full-day bootcamp that goes from a raw dataset to a deployed model: data "
+            "cleaning with pandas, feature engineering, gradient boosting, and model "
+            "evaluation. Basic Python is all you need."
+        ),
+        "venue_name": "India Habitat Centre",
+        "days_from_now": 23,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 200,
+        "category": "ai-ml",
+        "organizer": "Delhi Data Science Meetup",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/data-science.webp",
+    },
+    {
+        "title": "RoboRumble Robotics Challenge",
+        "description": (
+            "Line followers, maze solvers, and robot sumo in one arena. School and college "
+            "teams bring their own robots and compete in knockout rounds through the day."
+        ),
+        "venue_name": "Chennai Trade Centre",
+        "days_from_now": 25,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 800,
+        "category": "competition",
+        "organizer": "Chennai Robotics Society",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/robotics.webp",
+    },
+    {
+        "title": "Civic Tech Hackathon",
+        "description": (
+            "Work with open government data to build tools for the city: flood alerts, bus "
+            "tracking, and ward-level grievance maps. Officials from the municipal "
+            "corporation join the mentoring and the final review."
+        ),
+        "venue_name": "Biswa Bangla Convention Centre",
+        "days_from_now": 27,
+        "days_long": 2,
+        "start_hour": 4,
+        "end_hour": 11,
+        "capacity": 600,
+        "category": "hackathon",
+        "organizer": "Kolkata Civic Tech Network",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/civic-tech.webp",
+    },
+    {
+        "title": "Cloud Native Day",
+        "description": (
+            "A one-day conference on Kubernetes, platform engineering, and observability, "
+            "with talks from teams that run large systems in production and an afternoon "
+            "of hands-on labs."
+        ),
+        "venue_name": "HITEX Exhibition Centre",
+        "days_from_now": 29,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 1200,
+        "category": "conference",
+        "organizer": "Cloud Native Hyderabad",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/cloud.webp",
+    },
+    {
+        "title": "Design Jam",
+        "description": (
+            "Designers and developers team up for a day of rapid design. Each team gets a "
+            "brief in the morning, tests paper prototypes with real users by lunch, and "
+            "shows a clickable prototype in the evening."
+        ),
+        "venue_name": "Gujarat University Convention Centre",
+        "days_from_now": 31,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 300,
+        "category": "ideathon",
+        "organizer": "Ahmedabad Design Community",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/design-jam.webp",
+    },
+    {
+        "title": "AI Builders Summit",
+        "description": (
+            "A full-day conference on building with AI: agentic workflows, RAG "
+            "architectures, evaluation, and running models in production. Two tracks of "
+            "talks and a demo floor of projects from across India."
+        ),
+        "venue_name": "Infosys Convention Centre",
+        "days_from_now": 34,
+        "start_hour": 4,
+        "end_hour": 12,
+        "capacity": 850,
+        "category": "conference",
+        "organizer": "AI Builders India",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/conference.webp",
+    },
+    {
+        "title": "Namma Hack — 24-Hour Hackathon",
+        "description": (
+            "Bengaluru's overnight hackathon. Form a team of up to four, pick an open "
+            "problem statement on mobility, energy, or local language tech, and ship a "
+            "demo in 24 hours."
+        ),
+        "venue_name": "NIMHANS Convention Centre",
+        "days_from_now": 37,
+        "days_long": 2,
+        "start_hour": 5,
+        "end_hour": 6,
+        "capacity": 500,
+        "category": "hackathon",
+        "organizer": "Bengaluru Hack Club",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/hackathon-hall.webp",
+    },
+    {
+        "title": "Student Innovation Awards",
+        "description": (
+            "The season finale. The best projects from this season's hackathons and "
+            "ideathons present on stage, and a jury picks the winners in each category. "
+            "Open to everyone who wants to watch."
+        ),
+        "venue_name": "Chennai Trade Centre",
+        "days_from_now": 41,
+        "start_hour": 9,
+        "end_hour": 14,
+        "capacity": 1000,
+        "category": "competition",
+        "organizer": "Tamil Nadu Student Tech Council",
+        "image_url": f"{SEED_IMAGE_BASE_URL}/awards.webp",
     },
 ]
 
@@ -135,16 +475,18 @@ def seed_events(session: Session, now: datetime | None = None) -> int:
             logger.warning("Skipping '%s': venue '%s' not found", data["title"], data["venue_name"])
             continue
         day = today + timedelta(days=data["days_from_now"])
+        last_day = day + timedelta(days=data.get("days_long", 1) - 1)
         session.add(
             Event(
                 title=data["title"],
                 description=data["description"],
                 venue_id=venue_id,
                 start_time=day.replace(hour=data["start_hour"]),
-                end_time=day.replace(hour=data["end_hour"]),
+                end_time=last_day.replace(hour=data["end_hour"]),
                 capacity=data["capacity"],
                 category=data["category"],
                 organizer=data["organizer"],
+                image_url=data.get("image_url"),
             )
         )
         created += 1

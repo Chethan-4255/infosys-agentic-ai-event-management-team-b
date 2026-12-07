@@ -10,10 +10,11 @@ from alembic import command
 from alembic.autogenerate import compare_metadata
 from alembic.config import Config
 from alembic.runtime.migration import MigrationContext
-from sqlalchemy import Engine, inspect
+from sqlalchemy import Engine, inspect, text
 
 import models  # noqa: F401  (registers every table on Base.metadata)
 from database.base import Base
+from database.seed import SEED_IMAGE_BASE_URL
 from database.session import create_db_engine
 
 BACKEND_DIR = Path(__file__).resolve().parent.parent
@@ -48,6 +49,51 @@ def test_upgrade_creates_every_table(migration_db: tuple[Config, Engine]) -> Non
     command.upgrade(alembic_config, "head")
 
     assert EXPECTED_TABLES <= set(inspect(engine).get_table_names())
+
+
+def test_upgrade_adds_the_event_image_column(migration_db: tuple[Config, Engine]) -> None:
+    alembic_config, engine = migration_db
+
+    command.upgrade(alembic_config, "head")
+
+    columns = {column["name"]: column for column in inspect(engine).get_columns("events")}
+    assert columns["image_url"]["nullable"] is True
+    assert columns["image_url"]["type"].length == 500
+
+
+def test_sample_event_pictures_move_to_r2_and_back(migration_db: tuple[Config, Engine]) -> None:
+    """The last migration only changes the picture address of sample events."""
+    alembic_config, engine = migration_db
+    command.upgrade(alembic_config, "d4c5f3ee6706")
+    with engine.begin() as connection:
+        connection.execute(
+            text(
+                "INSERT INTO venues (id, name, location, capacity, amenities, hourly_rate, is_active) "
+                "VALUES (1, 'Hall', 'MG Rd, Pune, Maharashtra', 100, '[]', 0, 1)"
+            )
+        )
+        for event_id, picture in ((1, "/images/events/cloud.webp"), (2, "https://example.com/own.webp")):
+            connection.execute(
+                text(
+                    "INSERT INTO events (id, title, description, venue_id, start_time, end_time, capacity, "
+                    "status, category, organizer, image_url, created_at, updated_at) VALUES "
+                    "(:id, 'Event', '', 1, '2027-01-01 04:00:00', '2027-01-01 10:00:00', 10, "
+                    "'scheduled', 'workshop', 'Team', :picture, '2026-12-01 00:00:00', '2026-12-01 00:00:00')"
+                ),
+                {"id": event_id, "picture": picture},
+            )
+
+    def pictures() -> list[str]:
+        with engine.connect() as connection:
+            return list(connection.execute(text("SELECT image_url FROM events ORDER BY id")).scalars())
+
+    command.upgrade(alembic_config, "head")
+    moved = pictures()
+    command.downgrade(alembic_config, "-1")
+
+    assert moved == [f"{SEED_IMAGE_BASE_URL}/cloud.webp", "https://example.com/own.webp"]
+    assert pictures() == ["/images/events/cloud.webp", "https://example.com/own.webp"]
+    assert "response_data" in {column["name"] for column in inspect(engine).get_columns("agent_runs")}
 
 
 def test_migrations_match_the_models(migration_db: tuple[Config, Engine]) -> None:
