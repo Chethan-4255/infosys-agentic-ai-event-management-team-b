@@ -89,6 +89,7 @@ erDiagram
 | `amenities` | JSON | List of strings |
 | `hourly_rate` | float | Must not be negative |
 | `is_active` | boolean | Inactive venues cannot host new events |
+| `latitude`, `longitude` | float, optional | Where the venue is on the map. Looked up from the address when the venue is created or its address changes; empty when nothing was found |
 
 ### `events` — `models/event.py`
 
@@ -145,7 +146,7 @@ A permanent record of who changed what: `user_id`, `action` (for example `user.u
 
 | Table | One row is | Main columns |
 | :--- | :--- | :--- |
-| `knowledge_documents` | One policy or FAQ file | `title`, `source` (unique file name), `category`, `content_hash` |
+| `knowledge_documents` | One policy or FAQ file | `title`, `source` (unique file name), `category`, `event_id` or `venue_id` (empty for a site-wide policy, never both), `content_hash` |
 | `knowledge_chunks` | One piece of a document's text | `document_id`, `chunk_index`, `content`, `embedding` |
 
 `knowledge_chunks.embedding` is a pgvector `vector(384)` column holding the bge-small-en-v1.5 embedding of the chunk. Policy search orders chunks by cosine distance to the question's embedding. Under SQLite, used only by the tests, the column is stored as JSON and the distance is computed in Python.
@@ -222,6 +223,8 @@ After changing a model, always create a migration and commit it with the model. 
 | `add_image_url_to_events` | The `events.image_url` column |
 | `add_response_data_to_agent_runs` | The `agent_runs.response_data` column, so a saved chat can be shown again with its event cards |
 | `move_seed_event_images_to_r2` | No table change. Points the sample events' pictures at the copies in the R2 bucket |
+| `add_venue_coordinates` | The `venues.latitude` and `venues.longitude` columns, filled in for the starter venues |
+| `link_policies_to_events_and_venues` | `knowledge_documents.event_id` and `venue_id`, so a policy can belong to one event or one venue |
 
 ### Supabase
 

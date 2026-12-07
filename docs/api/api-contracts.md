@@ -287,9 +287,13 @@ Errors: `404` not found, `409` already cancelled.
   "capacity": 350,
   "amenities": ["Wi-Fi", "Projector", "Parking", "Power backup"],
   "hourly_rate": 15000.0,
-  "is_active": true
+  "is_active": true,
+  "latitude": 18.524179,
+  "longitude": 73.829666
 }
 ```
+
+`latitude` and `longitude` place the venue on the home page map. When a venue is created, or its name or address changes, the API looks them up from the address with OpenStreetMap's Nominatim service, trying the name with the address, then the address, then only "City, State". When nothing is found they are `null`, the venue is still saved, and the map leaves it out. A host can also send both values to set the position by hand. `GEOCODING_ENABLED=false` turns the lookup off.
 
 `location` is written as "street or area, City, State". The seeded venues all end with ", City, State", and the frontend reads the city and the state from the last two parts.
 
@@ -299,7 +303,7 @@ Errors: `404` not found, `409` already cancelled.
 { "name": "MCCIA Trade Tower Hall", "location": "Senapati Bapat Rd, Pune, Maharashtra", "capacity": 350 }
 ```
 
-Optional: `amenities` (list of strings), `hourly_rate`, `is_active`. Returns `201` with the venue object. Errors: `409` name already used (capital letters are ignored).
+Optional: `amenities` (list of strings), `hourly_rate`, `is_active`, `latitude` and `longitude`. Returns `201` with the venue object. Errors: `409` name already used (capital letters are ignored).
 
 ### `GET /api/venues` (public)
 
@@ -584,6 +588,55 @@ One of the user's own conversations, oldest message first, as the chat showed it
 ```
 
 A tool result larger than 4000 characters is not stored, so its `result` is `null` here. Errors: `401` not logged in, `404` no such conversation, or it belongs to someone else.
+
+### Policy documents (admin)
+
+The policies the assistant answers from through `search_event_knowledge`. A policy applies to the whole site, to one venue (`venue_id`) or to one event (`event_id`), never both. An event follows its own policies, its venue's and the site-wide ones. Adding one splits it into chunks, embeds them and stores them with pgvector, so the assistant can use it in the next question. The 5 built-in policies are site-wide and are added on the first start, while the knowledge table is empty.
+
+| Method and path | What it does |
+| :--- | :--- |
+| `GET /api/knowledge` | Documents, most recently changed first. `?event_id=` or `?venue_id=` lists only that one's own; `?scope=site`, `event` or `venue` lists one kind |
+| `GET /api/knowledge/{id}` | One document with its whole `text` |
+| `POST /api/knowledge` | Add a document, or replace the one with the same title in the same scope. Returns `201` |
+| `DELETE /api/knowledge/{id}` | Delete a document and its chunks. Returns `204` |
+
+```json
+{ "title": "Team rules", "category": "event_rules", "text": "Namma Hack teams have 2 to 4 members. ...", "event_id": 17 }
+```
+
+`text` is 20 to 50,000 characters. Leave out `event_id` and `venue_id` for a site-wide policy. The file name is made from the title and scope: `team_rules.md`, `venue-8-team_rules.md` or `event-17-team_rules.md`.
+
+```json
+{
+  "id": 6,
+  "title": "Hackathon rules",
+  "source": "hackathon_rules.md",
+  "category": "hackathon_rules",
+  "event_id": null,
+  "venue_id": null,
+  "applies_to": "Whole site",
+  "chunk_count": 2,
+  "word_count": 316,
+  "preview": "Hackathon teams have 2 to 4 members. ...",
+  "updated_at": "2026-12-07T09:12:00Z",
+  "text": "Hackathon teams have 2 to 4 members. ..."
+}
+```
+
+`applies_to` is `Whole site`, `Venue: <name>` or `Event: <title>`. `text` (only in the single-document answer) is put back together from the chunks, so line breaks are not kept. Errors: `401` not logged in, `403` not an admin, `404` no such document, event or venue, `422` blank or too short text, or both `event_id` and `venue_id` sent, `503` the text could not be embedded.
+
+### `GET /api/events/{id}/policies` (public)
+
+The rules shown on an event's page: the event's own policies, then its venue's. Site-wide policies are left out. No login is needed.
+
+```json
+[
+  { "id": 21, "title": "Team rules", "category": "event_rules", "applies_to": "Event: Operation Blackout — Cybersecurity Sprint", "text": "Operation Blackout teams have exactly 3 members. ..." },
+  { "id": 20, "title": "Parking and entry", "category": "venue_policy", "applies_to": "Venue: T-Hub Innovation Hall", "text": "T-Hub Innovation Hall has no visitor parking. ..." }
+]
+```
+
+The assistant's `search_event_knowledge` tool takes an optional `event_id` or `venue_id`. With `event_id` it searches that event's policies, its venue's and the site-wide ones; with `venue_id`, that venue's and the site-wide ones; with neither, everything. Each match carries `applies_to`, and the reply's `sources` name each policy, for example `Parking and entry (Venue: T-Hub Innovation Hall)`.
 
 ### Tools the agent can call
 

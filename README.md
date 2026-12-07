@@ -185,6 +185,7 @@ Open http://localhost:3000.
 | `ANTHROPIC_API_KEY`, `ANTHROPIC_MODEL` | For chat with Claude | Claude key and model. Hosts chat on this model |
 | `ANTHROPIC_SMALL_MODEL` | No | Cheaper Claude model for visitors, attendees and the step that labels each reply |
 | `GROQ_API_KEY`, `GROQ_MODEL` | For chat with Groq | Groq key and model name |
+| `GEOCODING_ENABLED` | No | Look up a new venue's map position from its address with OpenStreetMap, default on |
 | `CHAT_LIMIT_WINDOW_HOURS` | No | Window the chat limits are counted over, default 6 hours |
 | `CHAT_LIMIT_PER_USER`, `CHAT_LIMIT_PER_GUEST`, `CHAT_LIMIT_ALL_GUESTS` | No | Messages per window for one attendee (default 50), one visitor by IP address (20), and all visitors together (300). Hosts have no limit |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | No | Token lifetime, default 1440 (24 hours) |
@@ -360,7 +361,7 @@ npm run build
 
 | Who | Module | Code |
 | :--- | :--- | :--- |
-| [Chethan](https://github.com/Chethan-4255) | Team lead. Database and authentication, plus integration, Docker, hosting and fixes across the project | `backend/core/`, `backend/database/`, `backend/models/`, `backend/api/auth.py`, `backend/api/users.py` |
+| [Chethan](https://github.com/Chethan-4255) | Team lead, full stack. Database and authentication, and worked on most of the rest: the website, the AI agent and its tools, integration, Docker, hosting and fixes across the project | `backend/core/`, `backend/database/`, `backend/models/`, `backend/api/auth.py`, `backend/api/users.py` |
 | [Eshani](https://github.com/Esha034) | Backend APIs | `backend/api/`, `backend/schemas/`, `backend/services/` |
 | [Divya](https://github.com/divyapatil5259-wq) | AI agent | `backend/agent/`, `backend/tools/` |
 | [Ojaswini](https://github.com/OjaswiniChaitanya) | RAG / knowledge base | `backend/rag/` |
