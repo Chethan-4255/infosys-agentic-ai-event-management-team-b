@@ -28,6 +28,17 @@ def no_real_llm(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def no_map_lookups(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Keep tests off the internet: venue map lookups find nothing unless a test says otherwise."""
+    from services import geocoding
+
+    def offline(_query: str) -> None:
+        raise RuntimeError("no network in tests")
+
+    monkeypatch.setattr(geocoding, "_search", offline)
+
+
+@pytest.fixture(autouse=True)
 def fresh_guest_message_counts() -> Iterator[None]:
     """Start every test with no guest messages counted against the chat limit."""
     from services import chat_limits

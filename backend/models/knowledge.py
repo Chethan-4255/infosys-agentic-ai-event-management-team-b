@@ -17,15 +17,29 @@ from database.types import UTCDateTime, utc_now
 
 
 class KnowledgeDocument(Base):
-    """One source document, for example ``cancellation_policy.pdf``."""
+    """One source document, for example ``cancellation_policy.pdf``.
+
+    A document applies to the whole site, to one venue (``venue_id``), or to one event
+    (``event_id``), never to both a venue and an event.
+    """
 
     __tablename__ = "knowledge_documents"
+    __table_args__ = (
+        CheckConstraint("event_id IS NULL OR venue_id IS NULL", name="one_scope"),
+    )
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(200))
     # File name the document was loaded from. Unique so a file is ingested only once.
     source: Mapped[str] = mapped_column(String(255), unique=True)
     category: Mapped[str] = mapped_column(String(50), default="general")
+    # The event or venue this policy belongs to. Both empty means it applies everywhere.
+    event_id: Mapped[int | None] = mapped_column(
+        ForeignKey("events.id", ondelete="CASCADE"), index=True, default=None
+    )
+    venue_id: Mapped[int | None] = mapped_column(
+        ForeignKey("venues.id", ondelete="CASCADE"), index=True, default=None
+    )
     # SHA-256 of the file content, used to skip re-ingesting a file that has not changed.
     content_hash: Mapped[str | None] = mapped_column(String(64), default=None)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime, default=utc_now)

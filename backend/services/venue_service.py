@@ -16,6 +16,7 @@ from database.types import as_utc, utc_now
 from models import Event, EventStatus, Venue
 from observability.logger import get_logger
 from schemas.venue import VenueCreate, VenueUpdate
+from services import geocoding
 from services.exceptions import ConflictError, InvalidInputError, NotFoundError
 
 logger = get_logger("services.venues")
@@ -61,6 +62,9 @@ def create_venue(session: Session, data: VenueCreate) -> Venue:
     """
     _ensure_name_is_free(session, data.name)
     venue = Venue(**data.model_dump())
+    if venue.latitude is None or venue.longitude is None:
+        found = geocoding.find_coordinates(venue.name, venue.location)
+        venue.latitude, venue.longitude = found if found else (None, None)
     session.add(venue)
     session.commit()
     logger.info("Created venue %s ('%s')", venue.id, venue.name)
@@ -135,8 +139,15 @@ def update_venue(session: Session, venue_id: int, data: VenueUpdate) -> Venue:
                 f"at '{venue.name}' is booked for {largest_upcoming} people."
             )
 
+    moved = ("name" in changes and changes["name"] != venue.name) or (
+        "location" in changes and changes["location"] != venue.location
+    )
     for field_name, value in changes.items():
         setattr(venue, field_name, value)
+    # A new name or address means a new map position, unless one was sent with it.
+    if moved and not ("latitude" in changes and "longitude" in changes):
+        found = geocoding.find_coordinates(venue.name, venue.location)
+        venue.latitude, venue.longitude = found if found else (None, None)
     session.commit()
     logger.info("Updated venue %s (%s)", venue.id, ", ".join(sorted(changes)) or "no changes")
     return venue

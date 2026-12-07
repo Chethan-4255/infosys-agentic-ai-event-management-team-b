@@ -9,9 +9,12 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from langchain_core.tools import tool
 from pydantic import BaseModel, Field
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
+from sqlalchemy.orm import selectinload
 from database.session import session_scope
+from models.event import Event
 from models.knowledge import KnowledgeChunk, KnowledgeDocument
+from models.venue import Venue
 from observability.logger import get_logger, log_execution
 
 if TYPE_CHECKING:
@@ -181,15 +184,24 @@ def add_documents(documents: list[dict[str, Any]]) -> int:
                 )
             )
 
+            title = str(doc.get("title") or source)[:200]
+            category = str(doc.get("category", "general"))
+            event_id = doc.get("event_id")
+            venue_id = doc.get("venue_id")
+
             if existing and existing.content_hash == content_hash:
+                # Same text: only the name, topic or scope may have changed.
+                existing.title, existing.category = title, category
+                existing.event_id, existing.venue_id = event_id, venue_id
                 continue
 
             chunks = _split_text(content)
             embeddings = _embed_texts(chunks)
 
             if existing:
-                existing.title = source
-                existing.category = str(doc.get("category", "general"))
+                existing.title = title
+                existing.category = category
+                existing.event_id, existing.venue_id = event_id, venue_id
                 existing.content_hash = content_hash
 
                 # Flush old chunk deletions before inserting replacement chunks.
@@ -199,9 +211,11 @@ def add_documents(documents: list[dict[str, Any]]) -> int:
                 document = existing
             else:
                 document = KnowledgeDocument(
-                    title=source,
+                    title=title,
                     source=source,
-                    category=str(doc.get("category", "general")),
+                    category=category,
+                    event_id=event_id,
+                    venue_id=venue_id,
                     content_hash=content_hash,
                 )
                 session.add(document)
@@ -224,29 +238,146 @@ def add_documents(documents: list[dict[str, Any]]) -> int:
     return added
 
 
+def _scope_filter(event_id: int | None, venue_id: int | None) -> Any:
+    """Documents that apply to this event or venue: their own, plus the site-wide ones."""
+    site_wide = and_(KnowledgeDocument.event_id.is_(None), KnowledgeDocument.venue_id.is_(None))
+    own = []
+    if event_id is not None:
+        own.append(KnowledgeDocument.event_id == event_id)
+    if venue_id is not None:
+        own.append(KnowledgeDocument.venue_id == venue_id)
+    return or_(site_wide, *own)
+
+
+def scope_labels(documents: list[Any]) -> dict[tuple[int | None, int | None], str]:
+    """'Whole site', 'Venue: T-Hub Innovation Hall' or 'Event: Namma Hack' for each scope used."""
+    event_ids = {doc.event_id for doc in documents if doc.event_id is not None}
+    venue_ids = {doc.venue_id for doc in documents if doc.venue_id is not None}
+    events: dict[int, str] = {}
+    venues: dict[int, str] = {}
+    if event_ids or venue_ids:
+        with session_scope() as session:
+            if event_ids:
+                events = dict(session.execute(select(Event.id, Event.title).where(Event.id.in_(event_ids))).all())
+            if venue_ids:
+                venues = dict(session.execute(select(Venue.id, Venue.name).where(Venue.id.in_(venue_ids))).all())
+    labels: dict[tuple[int | None, int | None], str] = {}
+    for doc in documents:
+        key = (doc.event_id, doc.venue_id)
+        if doc.event_id is not None:
+            labels[key] = f"Event: {events.get(doc.event_id, doc.event_id)}"
+        elif doc.venue_id is not None:
+            labels[key] = f"Venue: {venues.get(doc.venue_id, doc.venue_id)}"
+        else:
+            labels[key] = "Whole site"
+    return labels
+
+
+def list_documents(
+    event_id: int | None = None,
+    venue_id: int | None = None,
+    scope: str | None = None,
+) -> list[KnowledgeDocument]:
+    """Return policy documents with their chunks, most recently changed first.
+
+    ``event_id`` or ``venue_id`` keeps only that event's or venue's own documents.
+    ``scope`` keeps one kind: "site", "event" or "venue".
+    """
+    statement = select(KnowledgeDocument).options(selectinload(KnowledgeDocument.chunks))
+    if event_id is not None:
+        statement = statement.where(KnowledgeDocument.event_id == event_id)
+    if venue_id is not None:
+        statement = statement.where(KnowledgeDocument.venue_id == venue_id)
+    if scope == "site":
+        statement = statement.where(KnowledgeDocument.event_id.is_(None), KnowledgeDocument.venue_id.is_(None))
+    elif scope == "event":
+        statement = statement.where(KnowledgeDocument.event_id.is_not(None))
+    elif scope == "venue":
+        statement = statement.where(KnowledgeDocument.venue_id.is_not(None))
+    with session_scope() as session:
+        documents = session.scalars(
+            statement.order_by(KnowledgeDocument.updated_at.desc(), KnowledgeDocument.id.desc())
+        ).all()
+        for document in documents:
+            session.expunge(document)
+        return list(documents)
+
+
+def document_text(document: KnowledgeDocument) -> str:
+    """Put a document's text back together from its overlapping chunks.
+
+    Chunks are cut on whitespace, so line breaks of the original are not kept.
+    """
+    words: list[str] = []
+    for index, chunk in enumerate(document.chunks):
+        chunk_words = chunk.content.split()
+        words.extend(chunk_words if index == 0 else chunk_words[CHUNK_OVERLAP:])
+    return " ".join(words)
+
+
+def get_document(document_id: int) -> KnowledgeDocument | None:
+    """Return one policy document with its chunks, or None."""
+    with session_scope() as session:
+        document = session.scalars(
+            select(KnowledgeDocument)
+            .options(selectinload(KnowledgeDocument.chunks))
+            .where(KnowledgeDocument.id == document_id)
+        ).first()
+        if document is not None:
+            session.expunge(document)
+        return document
+
+
+def delete_document(document_id: int) -> bool:
+    """Delete a policy document and its chunks. Returns False when there was no such document."""
+    with session_scope() as session:
+        document = session.get(KnowledgeDocument, document_id)
+        if document is None:
+            return False
+        session.delete(document)
+    logger.info("Deleted knowledge document %s", document_id)
+    return True
+
+
 def query_knowledge_base(
     query: str,
     top_k: int = 4,
+    event_id: int | None = None,
+    venue_id: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Retrieve the most relevant knowledge chunks using cosine similarity."""
+    """Retrieve the most relevant knowledge chunks using cosine similarity.
+
+    Without ``event_id`` or ``venue_id`` every document is searched, and each match
+    says what it applies to. With ``event_id``, only that event's own documents, its
+    venue's documents and the site-wide ones are searched; ``venue_id`` works the same
+    for a venue.
+    """
     with log_execution(logger, "rag.query_knowledge_base", query=query, top_k=top_k):
         initialize_knowledge_base()
         query_embedding = _embed_query(query)
 
         with session_scope() as session:
+            if event_id is not None and venue_id is None:
+                venue_id = session.scalar(select(Event.venue_id).where(Event.id == event_id))
+            scoped = event_id is not None or venue_id is not None
+            scope = _scope_filter(event_id, venue_id) if scoped else True
+
             if session.get_bind().dialect.name == "sqlite":
                 rows = session.execute(
                     select(
                         KnowledgeChunk.content,
                         KnowledgeDocument.source,
+                        KnowledgeDocument.title,
                         KnowledgeDocument.category,
+                        KnowledgeDocument.event_id,
+                        KnowledgeDocument.venue_id,
                         KnowledgeChunk.embedding,
                     )
                     .join(
                         KnowledgeDocument,
                         KnowledgeChunk.document_id == KnowledgeDocument.id,
                     )
-                    .where(KnowledgeChunk.embedding.is_not(None))
+                    .where(KnowledgeChunk.embedding.is_not(None), scope)
                 ).all()
 
                 def cosine_distance(
@@ -265,7 +396,10 @@ def query_knowledge_base(
                     SimpleNamespace(
                         content=row.content,
                         source=row.source,
+                        title=row.title,
                         category=row.category,
+                        event_id=row.event_id,
+                        venue_id=row.venue_id,
                         distance=cosine_distance(
                             query_embedding, row.embedding
                         ),
@@ -280,7 +414,10 @@ def query_knowledge_base(
                     select(
                         KnowledgeChunk.content,
                         KnowledgeDocument.source,
+                        KnowledgeDocument.title,
                         KnowledgeDocument.category,
+                        KnowledgeDocument.event_id,
+                        KnowledgeDocument.venue_id,
                         KnowledgeChunk.embedding.cosine_distance(
                             query_embedding
                         ).label("distance"),
@@ -289,16 +426,19 @@ def query_knowledge_base(
                         KnowledgeDocument,
                         KnowledgeChunk.document_id == KnowledgeDocument.id,
                     )
-                    .where(KnowledgeChunk.embedding.is_not(None))
+                    .where(KnowledgeChunk.embedding.is_not(None), scope)
                     .order_by("distance")
                     .limit(top_k)
                 ).all()
 
+        labels = scope_labels(rows)
         return [
             {
                 "content": row.content,
                 "source": row.source,
+                "title": row.title,
                 "category": row.category,
+                "applies_to": labels[(row.event_id, row.venue_id)],
                 "distance": round(float(row.distance), 4),
             }
             for row in rows
@@ -319,13 +459,53 @@ class KnowledgeQueryInput(BaseModel):
         le=10,
         description="Number of matching passages to return.",
     )
+    event_id: int | None = Field(
+        default=None,
+        ge=1,
+        description=(
+            "When the question is about one event, its ID: that event's rules, its venue's "
+            "rules and the site-wide rules are searched."
+        ),
+    )
+    venue_id: int | None = Field(
+        default=None,
+        ge=1,
+        description="When the question is about one venue, its ID: that venue's rules and the site-wide rules are searched.",
+    )
+
+
+def source_label(match: dict[str, Any]) -> str:
+    """How a match is named in the chat's sources: 'Parking and entry (Venue: T-Hub Innovation Hall)'.
+
+    Documents without a name of their own keep their file name.
+    """
+    title = match.get("title")
+    if not title or title == match["source"]:
+        return str(match["source"])
+    applies_to = match.get("applies_to")
+    return f"{title} ({applies_to})" if applies_to and applies_to != "Whole site" else str(title)
 
 
 @tool(args_schema=KnowledgeQueryInput)
-def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
-    """Search event management policies, venue guidelines, cancellation rules, and FAQs via RAG."""
+def search_event_knowledge(
+    query: str,
+    top_k: int = 4,
+    event_id: int | None = None,
+    venue_id: int | None = None,
+) -> dict[str, Any]:
+    """Search the policies, venue rules, event rules and FAQs via RAG.
+
+    Pass event_id or venue_id when the question is about one event or venue. Each match
+    says what it applies_to (the whole site, one venue or one event); only apply a
+    venue's or an event's rules to that venue or event.
+    """
     try:
-        matches = query_knowledge_base(query=query, top_k=top_k)
+        scope: dict[str, int] = {}
+        if event_id is not None:
+            scope["event_id"] = event_id
+        if venue_id is not None:
+            scope["venue_id"] = venue_id
+        matches = query_knowledge_base(query=query, top_k=top_k, **scope)
 
         if not matches:
             return {
@@ -337,7 +517,7 @@ def search_event_knowledge(query: str, top_k: int = 4) -> dict[str, Any]:
                 },
             }
 
-        sources = sorted({str(match["source"]) for match in matches})
+        sources = sorted({source_label(match) for match in matches})
 
         return {
             "success": True,

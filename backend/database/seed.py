@@ -38,6 +38,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 1500,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup", "Food court"],
         "hourly_rate": 60000.0,
+        "latitude": 13.018261,
+        "longitude": 80.186815,
     },
     {
         "name": "IIT Madras Research Park Auditorium",
@@ -45,6 +47,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 450,
         "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Power backup"],
         "hourly_rate": 18000.0,
+        "latitude": 12.989643,
+        "longitude": 80.242072,
     },
     {
         "name": "CODISSIA Trade Fair Complex",
@@ -52,6 +56,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 1200,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
         "hourly_rate": 40000.0,
+        "latitude": 11.002635,
+        "longitude": 76.96848,
     },
     {
         "name": "Infosys Convention Centre",
@@ -59,6 +65,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 900,
         "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Cafeteria"],
         "hourly_rate": 45000.0,
+        "latitude": 12.840173,
+        "longitude": 77.65951,
     },
     {
         "name": "NIMHANS Convention Centre",
@@ -66,6 +74,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 750,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
         "hourly_rate": 35000.0,
+        "latitude": 12.9139,
+        "longitude": 77.624615,
     },
     {
         "name": "Infosys Mysuru Campus Auditorium",
@@ -73,6 +83,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 600,
         "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Cafeteria"],
         "hourly_rate": 25000.0,
+        "latitude": 12.304146,
+        "longitude": 76.652952,
     },
     {
         "name": "HITEX Exhibition Centre",
@@ -80,6 +92,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 2000,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup", "Food court"],
         "hourly_rate": 75000.0,
+        "latitude": 17.470811,
+        "longitude": 78.374915,
     },
     {
         "name": "T-Hub Innovation Hall",
@@ -87,6 +101,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 400,
         "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Power backup", "Cafeteria"],
         "hourly_rate": 20000.0,
+        "latitude": 17.360589,
+        "longitude": 78.474061,
     },
     {
         "name": "MCCIA Trade Tower Hall",
@@ -94,6 +110,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 350,
         "amenities": ["Wi-Fi", "Projector", "Parking", "Power backup"],
         "hourly_rate": 15000.0,
+        "latitude": 18.524179,
+        "longitude": 73.829666,
     },
     {
         "name": "Nehru Centre Hall",
@@ -101,6 +119,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 700,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
         "hourly_rate": 50000.0,
+        "latitude": 19.010551,
+        "longitude": 72.820377,
     },
     {
         "name": "Kerala Startup Mission Innovation Zone",
@@ -108,6 +128,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 300,
         "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Power backup", "Maker lab"],
         "hourly_rate": 12000.0,
+        "latitude": 9.967903,
+        "longitude": 76.244438,
     },
     {
         "name": "Technopark Park Centre Auditorium",
@@ -115,6 +137,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 500,
         "amenities": ["Wi-Fi", "Projector", "Breakout rooms", "Parking", "Power backup"],
         "hourly_rate": 16000.0,
+        "latitude": 8.488227,
+        "longitude": 76.947551,
     },
     {
         "name": "India Habitat Centre",
@@ -122,6 +146,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 500,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
         "hourly_rate": 40000.0,
+        "latitude": 28.589739,
+        "longitude": 77.22501,
     },
     {
         "name": "Biswa Bangla Convention Centre",
@@ -129,6 +155,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 1500,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Breakout rooms", "Parking", "Power backup"],
         "hourly_rate": 55000.0,
+        "latitude": 22.612908,
+        "longitude": 88.466554,
     },
     {
         "name": "Gujarat University Convention Centre",
@@ -136,6 +164,8 @@ SEED_VENUES: list[dict[str, Any]] = [
         "capacity": 1000,
         "amenities": ["Wi-Fi", "Projector", "Stage", "Parking", "Power backup"],
         "hourly_rate": 30000.0,
+        "latitude": 23.021537,
+        "longitude": 72.580057,
     },
 ]
 

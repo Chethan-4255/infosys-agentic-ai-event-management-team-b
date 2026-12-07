@@ -29,6 +29,10 @@ class Venue(Base):
     amenities: Mapped[list[str]] = mapped_column(JSON, default=list)
     hourly_rate: Mapped[float] = mapped_column(Float, default=0.0)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    # Where the venue is on the map. Looked up from the address when the venue is
+    # created or its address changes; empty when the lookup found nothing.
+    latitude: Mapped[float | None] = mapped_column(Float, default=None)
+    longitude: Mapped[float | None] = mapped_column(Float, default=None)
 
     events: Mapped[list[Event]] = relationship(back_populates="venue")
 

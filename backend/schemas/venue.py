@@ -40,6 +40,12 @@ class VenueCreate(BaseModel):
     )
     hourly_rate: float = Field(default=0.0, ge=0, description="Booking price per hour.")
     is_active: bool = Field(default=True, description="Inactive venues cannot host new events.")
+    latitude: float | None = Field(
+        default=None, ge=-90, le=90, description="Map position. Looked up from the address when left out."
+    )
+    longitude: float | None = Field(
+        default=None, ge=-180, le=180, description="Map position. Looked up from the address when left out."
+    )
 
     @field_validator("name", "location")
     @classmethod
@@ -61,6 +67,8 @@ class VenueUpdate(BaseModel):
     amenities: list[str] | None = Field(default=None, max_length=MAX_AMENITIES)
     hourly_rate: float | None = Field(default=None, ge=0)
     is_active: bool | None = Field(default=None)
+    latitude: float | None = Field(default=None, ge=-90, le=90)
+    longitude: float | None = Field(default=None, ge=-180, le=180)
 
     @field_validator("name", "location")
     @classmethod
@@ -85,6 +93,8 @@ class VenueRead(BaseModel):
     amenities: list[str]
     hourly_rate: float
     is_active: bool
+    latitude: float | None = None
+    longitude: float | None = None
 
 
 class VenueBooking(BaseModel):

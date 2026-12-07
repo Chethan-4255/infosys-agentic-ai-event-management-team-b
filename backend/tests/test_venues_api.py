@@ -248,6 +248,8 @@ def test_free_venue_is_reported_as_available(
             "amenities": [],
             "hourly_rate": 0.0,
             "is_active": True,
+            "latitude": None,
+            "longitude": None,
         },
         "available": True,
         "reason": None,

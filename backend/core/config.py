@@ -82,6 +82,10 @@ class Settings(BaseSettings):
         description="Frontend origins allowed to call the API, comma-separated in .env.",
     )
 
+    geocoding_enabled: bool = Field(
+        default=True,
+        description="Look up a new venue's map position from its address (OpenStreetMap Nominatim).",
+    )
     chat_limit_window_hours: int = Field(
         default=6,
         ge=1,

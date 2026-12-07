@@ -26,6 +26,8 @@ from api.chat_sessions import router as chat_sessions_router
 from api.deps import OptionalUser
 from api.errors import service_error_handler
 from api.events import router as events_router
+from api.knowledge import public_router as event_policies_router
+from api.knowledge import router as knowledge_router
 from api.registrations import router as registrations_router
 from api.uploads import router as uploads_router
 from api.users import router as users_router
@@ -135,6 +137,8 @@ app.include_router(users_router)
 app.include_router(uploads_router)
 app.include_router(agent_runs_router)
 app.include_router(chat_sessions_router)
+app.include_router(knowledge_router)
+app.include_router(event_policies_router)
 
 # Business errors raised by the service layer become 404, 409, or 400 responses.
 app.add_exception_handler(ServiceError, service_error_handler)
