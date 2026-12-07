@@ -34,7 +34,7 @@ class AgentRunStatus(str, Enum):
 
 
 class AgentSession(Base):
-    """One chat conversation, identified by the session id the frontend sends."""
+    """One chat conversation, identified by who is chatting and the session id they send."""
 
     __tablename__ = "agent_sessions"
 
@@ -80,6 +80,9 @@ class AgentRun(Base):
     user_request: Mapped[str] = mapped_column(Text)
     intent: Mapped[str | None] = mapped_column(String(50), default=None)
     final_response: Mapped[str | None] = mapped_column(Text, default=None)
+    # What the chat shows next to the answer: event cards, follow-up suggestions and
+    # policy sources. Kept so an old conversation can be opened again as it looked.
+    response_data: Mapped[dict[str, Any] | None] = mapped_column(JSON, default=None)
     status: Mapped[str] = mapped_column(String(20), default=AgentRunStatus.SUCCESS.value)
     error: Mapped[str | None] = mapped_column(Text, default=None)
     latency_ms: Mapped[float | None] = mapped_column(Float, default=None)
@@ -93,6 +96,21 @@ class AgentRun(Base):
         passive_deletes=True,
         order_by="ToolCall.sequence",
     )
+
+    @property
+    def session_key(self) -> str:
+        """Key of the chat conversation this run belongs to."""
+        return self.session.session_key
+
+    @property
+    def user_name(self) -> str | None:
+        """Name of the user who sent the message, or None for a guest."""
+        return self.user.name if self.user else None
+
+    @property
+    def user_email(self) -> str | None:
+        """Email of the user who sent the message, or None for a guest."""
+        return self.user.email if self.user else None
 
     def __repr__(self) -> str:
         return f"<AgentRun run_id={self.run_id!r} intent={self.intent!r} status={self.status}>"

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 import uuid
 from contextlib import asynccontextmanager
 from typing import Any
@@ -19,16 +20,19 @@ from sqlalchemy import inspect, text
 from agent.context import AgentUser
 from agent.graph import get_agent_graph, run_agent_turn
 from agent.state import AgentResponse
+from api.agent_runs import router as agent_runs_router
 from api.auth import router as auth_router
-from api.deps import CurrentUser
+from api.chat_sessions import router as chat_sessions_router
+from api.deps import OptionalUser
 from api.errors import service_error_handler
 from api.events import router as events_router
 from api.registrations import router as registrations_router
+from api.uploads import router as uploads_router
 from api.users import router as users_router
 from api.venues import router as venues_router
 from core.config import get_settings
-from database.session import get_engine
-from database.types import utc_now_iso
+from database.session import get_engine, session_scope
+from database.types import as_utc, utc_now_iso
 from observability.logger import (
     get_logger,
     log_execution,
@@ -37,7 +41,9 @@ from observability.logger import (
     setup_logging,
 )
 from rag.knowledge import initialize_knowledge_base
+from services import agent_log_service, chat_limits
 from services.exceptions import ServiceError
+from services.storage import warn_if_uploads_will_not_last
 
 load_dotenv()
 logger = get_logger("api.chat")
@@ -89,9 +95,10 @@ def _warn_if_database_is_not_ready() -> None:
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    """Initialize logging, the database check, the ChromaDB knowledge base, and LangGraph."""
+    """Initialize logging, the database check, the knowledge base, and LangGraph."""
     setup_logging()
     _warn_if_database_is_not_ready()
+    warn_if_uploads_will_not_last()
     try:
         initialize_knowledge_base()
     except Exception as exc:
@@ -125,6 +132,9 @@ app.include_router(venues_router)
 app.include_router(events_router)
 app.include_router(registrations_router)
 app.include_router(users_router)
+app.include_router(uploads_router)
+app.include_router(agent_runs_router)
+app.include_router(chat_sessions_router)
 
 # Business errors raised by the service layer become 404, 409, or 400 responses.
 app.add_exception_handler(ServiceError, service_error_handler)
@@ -173,24 +183,101 @@ def health_check() -> dict[str, Any]:
         raise HTTPException(status_code=503, detail=f"Database unavailable: {exc}") from exc
 
 
-@app.post("/api/chat", response_model=ChatResponse)
-def chat(request: ChatRequest, user: CurrentUser) -> ChatResponse:
-    """Process one chat message for the logged-in user.
+def _record_chat_turn(
+    session_key: str,
+    user_id: int | None,
+    user_request: str,
+    response: AgentResponse | None,
+    latency_ms: float,
+    error: str | None = None,
+) -> None:
+    """Save the chat turn for the admin's agent run list.
 
-    The agent acts on behalf of that user: "register me" registers them, and
-    actions that need an admin are refused for regular users.
+    This is bookkeeping, so a failure here is only logged: the user still gets
+    their answer.
     """
+    try:
+        with session_scope() as session:
+            agent_log_service.record_run(
+                session,
+                session_key=session_key,
+                user_id=user_id,
+                user_request=user_request,
+                response=response,
+                latency_ms=latency_ms,
+                error=error,
+            )
+    except Exception as exc:
+        logger.warning("Could not record the chat turn: %s", exc)
+
+
+def _earlier_turns(session_key: str) -> list[tuple[str, str, Any, list[str]]]:
+    """Return the last turns of this conversation from the database, oldest first.
+
+    The agent gets them back when it no longer remembers the conversation, for
+    example after a restart or when an old chat is opened again.
+    """
+    try:
+        with session_scope() as session:
+            return [
+                (
+                    run.user_request,
+                    run.final_response or "",
+                    as_utc(run.created_at),
+                    [call.tool_name for call in run.tool_calls],
+                )
+                for run in agent_log_service.recent_turns(session, session_key)
+            ]
+    except Exception as exc:
+        logger.warning("Could not load the earlier turns of the conversation: %s", exc)
+        return []
+
+
+@app.post(
+    "/api/chat",
+    response_model=ChatResponse,
+    responses={429: {"description": "Too many messages in the limit window."}},
+)
+def chat(request: ChatRequest, user: OptionalUser, http_request: Request) -> ChatResponse:
+    """Process one chat message for the logged-in user, or for a guest.
+
+    The agent acts on behalf of the user: "register me" registers them, and
+    actions that need an admin are refused for regular users. Without a login the
+    agent can still search and answer questions, but it refuses to change data.
+
+    Answers 429 when the sender has used up their messages (see services/chat_limits.py).
+    """
+    try:
+        chat_limits.check_chat_limit(user, http_request.client.host if http_request.client else None)
+    except chat_limits.ChatLimitReached as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        ) from exc
+
     session_id = request.session_id.strip() if request.session_id else str(uuid.uuid4())
     # Conversations are kept per user, so nobody can continue or read another
-    # user's chat by guessing its session id.
-    thread_id = f"user-{user.id}:{session_id}"
-    agent_user = AgentUser(id=user.id, name=user.name, email=user.email, role=user.role)
+    # user's chat by guessing its session id. Guests get their own space.
+    if user is None:
+        thread_id = f"guest:{session_id}"
+        agent_user = None
+    else:
+        thread_id = f"user-{user.id}:{session_id}"
+        agent_user = AgentUser(id=user.id, name=user.name, email=user.email, role=user.role)
+    user_id = user.id if user else None
     token = set_session_id(session_id)
+    start = time.perf_counter()
     try:
         with log_execution(logger, "api.chat", session_id=session_id):
             result = run_agent_turn(
-                session_id=thread_id, user_message=request.message, user=agent_user
+                session_id=thread_id,
+                user_message=request.message,
+                user=agent_user,
+                history=_earlier_turns(thread_id),
             )
+            latency_ms = round((time.perf_counter() - start) * 1000, 2)
+            _record_chat_turn(thread_id, user_id, request.message, result["response"], latency_ms)
             return ChatResponse(
                 session_id=session_id,
                 response=result["response"],
@@ -201,6 +288,8 @@ def chat(request: ChatRequest, user: CurrentUser) -> ChatResponse:
         raise
     except Exception as exc:
         logger.exception("Failed to process /api/chat request")
+        latency_ms = round((time.perf_counter() - start) * 1000, 2)
+        _record_chat_turn(thread_id, user_id, request.message, None, latency_ms, error=str(exc))
         raise HTTPException(status_code=500, detail=f"Agent execution failed: {exc}") from exc
     finally:
         reset_session_id(token)
