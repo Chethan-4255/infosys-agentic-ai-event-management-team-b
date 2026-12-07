@@ -1,40 +1,63 @@
 import { User, UserRole } from "../types";
-// import { apiFetch } from "./apiClient";
+import { apiFetch } from "./apiClient";
 
-export async function loginUser(
-  email: string,
-  _password: string
-): Promise<{ user: User; token: string }> {
-  // Backend teammate: replace with -> return apiFetch("/auth/login", { method: "POST", body: JSON.stringify({ email, password: _password }) });
-  const isAdmin = email.toLowerCase().includes("admin");
-  const rawName = email.split("@")[0] || "Intern User";
-  const formattedName = rawName.charAt(0).toUpperCase() + rawName.slice(1);
+interface ApiUser {
+  id: number;
+  name: string;
+  email: string;
+  role: string;
+  is_active: boolean;
+  created_at: string;
+}
 
+interface TokenResponse {
+  access_token: string;
+  user: ApiUser;
+}
+
+export function toUser(user: ApiUser): User {
   return {
-    token: "mock-jwt-token-" + Date.now(),
-    user: {
-      id: isAdmin ? "admin-1" : "user-1",
-      name: formattedName,
-      email,
-      role: isAdmin ? "ADMIN" : "USER",
-    },
+    id: String(user.id),
+    name: user.name,
+    email: user.email,
+    role: user.role === "ADMIN" ? "ADMIN" : "USER",
+    isActive: user.is_active,
+    createdAt: user.created_at,
   };
 }
 
-export async function registerUser(
-  name: string,
-  email: string,
-  _password: string,
-  role: UserRole = "USER"
-): Promise<{ user: User; token: string }> {
-  // Backend teammate: replace with -> return apiFetch("/auth/register", { method: "POST", body: JSON.stringify({ name, email, password: _password, role }) });
-  return {
-    token: "mock-jwt-token-" + Date.now(),
-    user: {
-      id: "user-" + Date.now(),
-      name,
-      email,
-      role,
-    },
+export async function loginUser(email: string, password: string): Promise<{ user: User; token: string }> {
+  const data = await apiFetch<TokenResponse>("/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+  return { user: toUser(data.user), token: data.access_token };
+}
+
+/** Sign up as an attendee. The API always gives new accounts the USER role. */
+export async function registerUser(name: string, email: string, password: string): Promise<{ user: User; token: string }> {
+  const data = await apiFetch<TokenResponse>("/auth/register", {
+    method: "POST",
+    body: JSON.stringify({ name, email, password }),
+  });
+  return { user: toUser(data.user), token: data.access_token };
+}
+
+// ---- Accounts, for hosts ----
+
+export async function getAllUsers(): Promise<User[]> {
+  const users = await apiFetch<ApiUser[]>("/users");
+  return users.map(toUser);
+}
+
+export async function createUser(name: string, email: string, password: string, role: UserRole): Promise<User> {
+  return toUser(await apiFetch<ApiUser>("/users", { method: "POST", body: JSON.stringify({ name, email, password, role }) }));
+}
+
+export async function updateUser(id: string, changes: { role?: UserRole; isActive?: boolean }): Promise<User> {
+  const body = {
+    ...(changes.role ? { role: changes.role } : {}),
+    ...(changes.isActive === undefined ? {} : { is_active: changes.isActive }),
   };
+  return toUser(await apiFetch<ApiUser>(`/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }));
 }

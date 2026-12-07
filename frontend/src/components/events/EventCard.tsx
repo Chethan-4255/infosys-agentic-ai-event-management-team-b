@@ -1,82 +1,106 @@
-"use client";
-
 import Link from "next/link";
-import { Calendar, MapPin, Users, ArrowRight } from "lucide-react";
+import { MapPin } from "lucide-react";
+import Photo from "../ui/Photo";
 import { EventItem } from "../../types";
+import { categoryLabel, dateParts, seatsLabel } from "../../lib/format";
 
-const BADGE_COLORS: Record<string, string> = {
-  HACKATHON: "bg-indigo-50 text-indigo-700 border-indigo-200",
-  "AI & ML": "bg-violet-50 text-violet-700 border-violet-200",
-  IDEATHON: "bg-emerald-50 text-emerald-700 border-emerald-200",
-  COMPETITION: "bg-amber-50 text-amber-700 border-amber-200",
-};
+/** The date of an event as a small calendar block. Used on rows and where an event has no picture. */
+export function DateBlock({ date, muted = false }: { date: string; muted?: boolean }) {
+  const { day, month } = dateParts(date);
+  return (
+    <div
+      className={`num flex h-14 w-14 shrink-0 flex-col items-center justify-center rounded-control border ${
+        muted ? "border-line text-ink-3" : "border-ink text-ink"
+      }`}
+    >
+      <span className="text-[13px] font-semibold leading-none">{month}</span>
+      <span className="mt-1 font-display text-xl font-semibold leading-none">{day}</span>
+    </div>
+  );
+}
 
-const CARD_GRADIENTS: Record<string, string> = {
-  HACKATHON: "from-indigo-600 via-blue-600 to-cyan-500",
-  "AI & ML": "from-violet-600 via-purple-600 to-indigo-600",
-  IDEATHON: "from-emerald-600 via-teal-600 to-cyan-600",
-  COMPETITION: "from-amber-500 via-orange-500 to-rose-500",
-};
+/**
+ * The picture of an event, cropped to whatever shape the parent gives it.
+ * An event without a picture shows its date on a dark block instead.
+ */
+export function EventPhoto({
+  event,
+  sizes,
+  eager = false,
+  className = "",
+}: {
+  event: EventItem;
+  sizes: string;
+  eager?: boolean;
+  className?: string;
+}) {
+  if (event.imageUrl) {
+    return <Photo src={event.imageUrl} alt="" sizes={sizes} eager={eager} className={className} />;
+  }
+  const { day, month } = dateParts(event.date);
+  return (
+    <div className="num flex h-full w-full flex-col items-center justify-center bg-night text-night-ink">
+      <span className="font-display text-5xl font-semibold leading-none">{day}</span>
+      <span className="mt-2 text-[15px] font-semibold text-night-ink-2">{month}</span>
+    </div>
+  );
+}
 
 export default function EventCard({ event }: { event: EventItem }) {
-  const isCompleted = event.status === "COMPLETED";
+  const seats = seatsLabel(event);
+  const ended = event.status !== "UPCOMING";
+  const { weekday, day, month } = dateParts(event.date);
 
   return (
-    <div className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-xs transition hover:-translate-y-1 hover:border-indigo-200 hover:shadow-md">
-      <div className={`relative flex h-40 w-full items-center justify-center bg-gradient-to-br ${CARD_GRADIENTS[event.category] || "from-indigo-600 to-violet-700"}`}>
-        <div className="absolute inset-0 opacity-15 bg-[radial-gradient(#ffffff_1px,transparent_1px)] [background-size:16px_16px]" />
-        <div className="relative z-10 px-5 text-center text-white">
-          <Calendar className="mx-auto mb-1.5 h-7 w-7 opacity-90" />
-          <p className="line-clamp-1 text-[11px] font-semibold uppercase tracking-wider opacity-90">
-            {event.source || "Internal"} · {event.venue.split(",")[0]}
-          </p>
-        </div>
-
-        <span className={`absolute top-3 left-3 rounded-full border px-2.5 py-0.5 text-[11px] font-bold uppercase ${BADGE_COLORS[event.category] || "bg-white text-slate-800"}`}>
-          {event.category}
-        </span>
-
-        <span className={`absolute top-3 right-3 rounded-full px-2.5 py-0.5 text-xs font-bold ${event.price === 0 ? "bg-emerald-500 text-white" : "bg-amber-100 text-amber-900"}`}>
-          {event.price === 0 ? "FREE" : `₹${event.price}`}
-        </span>
+    <Link
+      href={`/events/${event.id}`}
+      className="card group flex h-full flex-col overflow-hidden transition-colors duration-150 hover:border-ink-3"
+    >
+      <div className="relative aspect-[16/10] overflow-hidden bg-paper">
+        <EventPhoto
+          event={event}
+          sizes="(min-width: 1024px) 380px, (min-width: 640px) 50vw, 100vw"
+          className={`transition-transform duration-300 ease-out group-hover:scale-[1.03] ${ended ? "grayscale" : ""}`}
+        />
+        <span className="badge absolute left-3 top-3 bg-surface text-ink">{categoryLabel(event.category)}</span>
       </div>
 
-      <div className="flex flex-1 flex-col justify-between p-5">
-        <div>
-          <div className="flex items-center justify-between gap-2">
-            <span className={`text-[11px] font-semibold ${isCompleted ? "text-slate-400" : "text-emerald-600"}`}>
-              ● {event.status}
-            </span>
-            <span className="text-[11px] text-slate-400">{event.date}</span>
-          </div>
+      <div className="flex flex-1 flex-col p-5">
+        <p className={`num text-sm font-semibold ${ended ? "text-ink-3" : "text-accent-strong"}`}>
+          {weekday.slice(0, 3)}, {day} {month}
+        </p>
+        <h3 className="mt-1.5 line-clamp-2 text-xl font-medium">{event.title}</h3>
 
-          <h3 className="mt-1.5 line-clamp-2 text-base font-bold text-slate-900 group-hover:text-indigo-600">
-            {event.title}
-          </h3>
-          <p className="mt-1 line-clamp-2 text-xs text-slate-500">{event.description}</p>
+        <p className="mt-3 flex items-start gap-2 text-[15px] text-ink-2">
+          <MapPin className="mt-0.5 h-4 w-4 shrink-0" aria-hidden />
+          <span className="line-clamp-1">{event.city ? `${event.venue}, ${event.city}` : event.venue}</span>
+        </p>
 
-          <div className="mt-4 space-y-1.5 border-t border-slate-100 pt-3 text-xs text-slate-500">
-            <p className="flex items-center gap-2 truncate">
-              <MapPin className="h-3.5 w-3.5 shrink-0 text-rose-500" /> {event.venue}
-            </p>
-            <p className="flex items-center gap-2">
-              <Users className="h-3.5 w-3.5 shrink-0 text-indigo-500" />
-              {event.seatsLeft} / {event.totalSeats} seats available
-            </p>
-          </div>
+        <div className="mt-auto flex items-center justify-between pt-5 text-[15px]">
+          <span className="font-semibold">{ended ? "Closed" : event.seatsLeft > 0 ? "Open to register" : "No seats left"}</span>
+          <span
+            className={`num ${
+              seats.tone === "warn" ? "font-semibold text-warn" : seats.tone === "muted" ? "text-ink-3" : "text-ink-2"
+            }`}
+          >
+            {seats.text}
+          </span>
         </div>
+      </div>
+    </Link>
+  );
+}
 
-        <Link
-          href={`/events/${event.id}`}
-          className={`mt-5 inline-flex w-full items-center justify-center gap-1.5 rounded-xl px-4 py-2.5 text-xs font-semibold transition ${
-            isCompleted
-              ? "border border-slate-200 bg-slate-50 text-slate-700 hover:bg-slate-100"
-              : "bg-indigo-600 text-white hover:bg-indigo-700"
-          }`}
-        >
-          {isCompleted ? "View Event Summary" : "View Details & Register"}
-          <ArrowRight className="h-3.5 w-3.5" />
-        </Link>
+/** Placeholder with the same size as a card, shown while events load. */
+export function EventCardSkeleton() {
+  return (
+    <div className="card overflow-hidden" aria-hidden>
+      <div className="aspect-[16/10] bg-[#e6e6e1]" />
+      <div className="p-5">
+        <div className="skeleton h-4 w-24" />
+        <div className="skeleton mt-3 h-6 w-4/5" />
+        <div className="skeleton mt-4 h-4 w-2/3" />
+        <div className="skeleton mt-6 h-5 w-1/2" />
       </div>
     </div>
   );

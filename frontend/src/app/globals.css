@@ -1,1 +1,460 @@
 @import "tailwindcss";
+
+/*
+  Design tokens. Every colour, radius and easing used in the app comes from here,
+  so a change in one place carries through all pages.
+*/
+@theme {
+  --font-sans: var(--font-text), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-heading), var(--font-text), ui-sans-serif, sans-serif;
+
+  --color-ink: #17191c;
+  --color-ink-2: #43484f;
+  --color-ink-3: #636970;
+  --color-paper: #f4f4f1;
+  --color-surface: #ffffff;
+  --color-line: #dddcd6;
+  --color-line-strong: #bfbfb8;
+
+  --color-accent: #c93a15;
+  --color-accent-strong: #a62d0e;
+  --color-accent-soft: #fbe9e3;
+  --color-accent-bright: #f0683f; /* the accent on dark backgrounds */
+
+  --color-ok: #1b6a45;
+  --color-ok-soft: #e3f1e9;
+  --color-warn: #7c5200;
+  --color-warn-soft: #faefd4;
+  --color-danger: #b3261e;
+  --color-danger-soft: #fbe9e7;
+
+  --color-night: #1c1e22;
+  --color-night-2: #2a2d33;
+  --color-night-ink: #e9e9e4;
+  --color-night-ink-2: #a9aba6;
+
+  --radius-control: 8px;
+  --radius-panel: 12px;
+  --radius-card: 16px;
+
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ease-move: cubic-bezier(0.77, 0, 0.175, 1); /* for things that travel across the screen */
+}
+
+@layer base {
+  html {
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    background: var(--color-paper);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-family: var(--font-display);
+    font-weight: 600;
+    letter-spacing: -0.02em;
+    line-height: 1.12;
+    text-wrap: balance;
+  }
+
+  p {
+    text-wrap: pretty;
+  }
+
+  ::selection {
+    background: var(--color-accent);
+    color: #fff;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+  }
+}
+
+@layer components {
+  /* One page container, so left and right edges line up on every page. */
+  .wrap {
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: 20px;
+  }
+  @media (min-width: 768px) {
+    .wrap {
+      padding-inline: 40px;
+    }
+  }
+
+  /* Buttons: one filled style for the main action, one outlined style for the rest. */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    height: 44px;
+    padding-inline: 20px;
+    border-radius: var(--radius-control);
+    border: 1px solid transparent;
+    font-size: 15px;
+    font-weight: 600;
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      background-color 150ms ease,
+      border-color 150ms ease,
+      transform 160ms var(--ease-out);
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    cursor: not-allowed;
+    opacity: 0.55;
+  }
+  .btn-primary {
+    background: var(--color-accent);
+    color: #fff;
+  }
+  .btn-secondary {
+    background: var(--color-surface);
+    border-color: var(--color-line-strong);
+    color: var(--color-ink);
+  }
+  .btn-sm {
+    height: 36px;
+    padding-inline: 14px;
+    font-size: 14px;
+  }
+  .btn-block {
+    width: 100%;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .btn-primary:hover:not(:disabled) {
+      background: var(--color-accent-strong);
+    }
+    .btn-secondary:hover:not(:disabled) {
+      border-color: var(--color-ink);
+    }
+  }
+
+  .link {
+    color: var(--color-ink);
+    font-weight: 600;
+    text-decoration: underline;
+    text-decoration-color: var(--color-line-strong);
+    text-underline-offset: 4px;
+    transition: text-decoration-color 150ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .link:hover {
+      text-decoration-color: var(--color-accent);
+    }
+  }
+
+  /* Form fields: a visible label above, the error line below. */
+  .label {
+    display: block;
+    margin-bottom: 6px;
+    font-size: 14px;
+    font-weight: 600;
+    color: var(--color-ink);
+  }
+  .field {
+    display: block;
+    width: 100%;
+    height: 46px;
+    padding-inline: 14px;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font-size: 16px;
+    transition: border-color 150ms ease;
+  }
+  textarea.field {
+    height: auto;
+    padding-block: 10px;
+  }
+  .field::placeholder {
+    color: var(--color-ink-3);
+  }
+  .field:hover {
+    border-color: var(--color-ink-3);
+  }
+  .field:focus-visible {
+    border-color: var(--color-accent);
+    outline-offset: 0;
+  }
+  .field[aria-invalid="true"] {
+    border-color: var(--color-danger);
+  }
+  /* The file picker: the browser control itself, with its button styled like our buttons. */
+  .file-field {
+    display: block;
+    width: 100%;
+    font-size: 15px;
+    color: var(--color-ink-2);
+  }
+  .file-field::file-selector-button {
+    height: 40px;
+    margin-right: 14px;
+    padding-inline: 16px;
+    border: 1px solid var(--color-line-strong);
+    border-radius: var(--radius-control);
+    background: var(--color-surface);
+    color: var(--color-ink);
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+    transition: border-color 150ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .file-field::file-selector-button:hover {
+      border-color: var(--color-ink);
+    }
+  }
+  .field-error {
+    min-height: 20px;
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--color-danger);
+  }
+  .hint {
+    margin-top: 4px;
+    font-size: 14px;
+    color: var(--color-ink-3);
+  }
+
+  .card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-line);
+    border-radius: var(--radius-card);
+  }
+
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 24px;
+    padding-inline: 8px;
+    border-radius: 6px;
+    background: var(--color-paper);
+    color: var(--color-ink-2);
+    font-size: 13px;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+  .badge-ok {
+    background: var(--color-ok-soft);
+    color: var(--color-ok);
+  }
+  .badge-warn {
+    background: var(--color-warn-soft);
+    color: var(--color-warn);
+  }
+  .badge-danger {
+    background: var(--color-danger-soft);
+    color: var(--color-danger);
+  }
+
+  /* Tables in the host console. */
+  .tbl {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+  }
+  .tbl th {
+    padding: 10px 16px;
+    border-bottom: 1px solid var(--color-line);
+    color: var(--color-ink-3);
+    font-size: 13px;
+    font-weight: 600;
+    text-align: left;
+    white-space: nowrap;
+  }
+  .tbl td {
+    padding: 14px 16px;
+    border-bottom: 1px solid var(--color-line);
+    vertical-align: middle;
+  }
+  .tbl tr:last-child td {
+    border-bottom: 0;
+  }
+
+  .skeleton {
+    border-radius: var(--radius-control);
+    background: #e6e6e1;
+  }
+
+  .num {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Links and quiet buttons on the dark sections. */
+  .night-link {
+    color: var(--color-night-ink);
+    transition: color 150ms ease;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .night-link:hover {
+      color: #fff;
+    }
+  }
+
+  .night-scroll {
+    scrollbar-width: thin;
+    scrollbar-color: #4a4e56 transparent;
+  }
+
+  /* Content that has just been swapped in slides a little and fades in. */
+  .panel-in {
+    animation: panel-in 260ms var(--ease-out) both;
+  }
+  .rise-in {
+    animation: rise-in 320ms var(--ease-out) both;
+  }
+  @keyframes panel-in {
+    from {
+      opacity: 0;
+      transform: translateX(14px);
+    }
+  }
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+  }
+
+  /*
+    The map of India on the home page. The states and the dots move with one shared
+    transition, so the dots stay on their cities while the map zooms.
+  */
+  .map-move {
+    transition: transform 700ms var(--ease-move);
+  }
+  .map-state {
+    fill: #32363d;
+    stroke: var(--color-night);
+    stroke-width: 1px;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+    cursor: pointer;
+    transition: fill 150ms ease;
+  }
+  .map-state[data-active="true"] {
+    fill: color-mix(in srgb, var(--color-accent) 34%, #32363d);
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .map-state:hover {
+      fill: #40454d;
+    }
+    .map-state[data-active="true"]:hover {
+      fill: color-mix(in srgb, var(--color-accent) 42%, #32363d);
+    }
+  }
+
+  .map-dot {
+    cursor: pointer;
+    outline: none;
+    opacity: 0;
+  }
+  .map-dot[data-seen="true"] {
+    animation: dot-in 420ms var(--ease-out) both;
+  }
+  .map-dot-core {
+    fill: var(--color-accent-bright);
+    stroke: var(--color-night);
+    transition: transform 160ms var(--ease-out);
+  }
+  .map-dot-quiet {
+    fill: var(--color-night-ink-2);
+  }
+  .map-dot[data-on="true"] .map-dot-core,
+  .map-dot:focus-visible .map-dot-core {
+    transform: scale(1.22);
+  }
+  .map-dot:focus-visible .map-dot-core {
+    stroke: #fff;
+  }
+  .map-dot-count {
+    fill: var(--color-night);
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+  }
+  .map-label {
+    fill: #fff;
+    font-weight: 600;
+    stroke: var(--color-night);
+    stroke-linejoin: round;
+    paint-order: stroke;
+    pointer-events: none;
+  }
+  .map-pulse {
+    fill: none;
+    stroke: var(--color-accent-bright);
+    stroke-width: 2px;
+    vector-effect: non-scaling-stroke;
+    animation: map-pulse 1.8s var(--ease-out) infinite;
+  }
+  @keyframes dot-in {
+    from {
+      opacity: 0;
+      transform: scale(0.4);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+  @keyframes map-pulse {
+    from {
+      opacity: 0.7;
+      transform: scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: scale(2.8);
+    }
+  }
+
+  .map-tool {
+    display: flex;
+    height: 36px;
+    width: 36px;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-night-ink);
+    cursor: pointer;
+    transition: background-color 150ms ease;
+  }
+  .map-tool:disabled {
+    cursor: default;
+    opacity: 0.4;
+  }
+  @media (hover: hover) and (pointer: fine) {
+    .map-tool:hover:not(:disabled) {
+      background: #3a3e46;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}

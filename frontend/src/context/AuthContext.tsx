@@ -1,43 +1,81 @@
 "use client";
 
-import { createContext, useContext, useState, useEffect, ReactNode } from "react";
+import { createContext, useContext, useMemo, useSyncExternalStore, ReactNode } from "react";
 import { User } from "../types";
 
+const USER_KEY = "user";
+const TOKEN_KEY = "token";
+
 interface AuthContextType {
+  /** The logged-in user, or null. */
   user: User | null;
+  /** False on the server and during the first render, true once the browser storage has been read. */
+  ready: boolean;
   login: (userData: User, token: string) => void;
   logout: () => void;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+// The session lives in localStorage (the same place apiClient reads the token from).
+// useSyncExternalStore reads it without an effect, and keeps every tab in step.
+const listeners = new Set<() => void>();
+
+function subscribe(onChange: () => void) {
+  listeners.add(onChange);
+  window.addEventListener("storage", onChange);
+  return () => {
+    listeners.delete(onChange);
+    window.removeEventListener("storage", onChange);
+  };
+}
+
+function notify() {
+  listeners.forEach((listener) => listener());
+}
+
+function readStoredUser(): string | null {
+  try {
+    return localStorage.getItem(USER_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function parseUser(raw: string | null): User | null {
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw) as User;
+  } catch {
+    return null;
+  }
+}
+
+const noSubscription = () => () => {};
+
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const rawUser = useSyncExternalStore(subscribe, readStoredUser, () => null);
+  const ready = useSyncExternalStore(noSubscription, () => true, () => false);
 
-  useEffect(() => {
-    const savedUser = sessionStorage.getItem("user");
-    if (savedUser) {
-      setUser(JSON.parse(savedUser));
-    }
-  }, []);
-
-  const login = (userData: User, token: string) => {
-    sessionStorage.setItem("token", token);
-    sessionStorage.setItem("user", JSON.stringify(userData));
-    setUser(userData);
-  };
-
-  const logout = () => {
-    sessionStorage.removeItem("token");
-    sessionStorage.removeItem("user");
-    setUser(null);
-  };
-
-  return (
-    <AuthContext.Provider value={{ user, login, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo<AuthContextType>(
+    () => ({
+      user: parseUser(rawUser),
+      ready,
+      login: (userData, token) => {
+        localStorage.setItem(TOKEN_KEY, token);
+        localStorage.setItem(USER_KEY, JSON.stringify(userData));
+        notify();
+      },
+      logout: () => {
+        localStorage.removeItem(TOKEN_KEY);
+        localStorage.removeItem(USER_KEY);
+        notify();
+      },
+    }),
+    [rawUser, ready]
   );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
 export function useAuth() {
