@@ -53,6 +53,8 @@ class Event(Base):
     )
     category: Mapped[str] = mapped_column(String(50), default="general")
     organizer: Mapped[str] = mapped_column(String(150), default="Event Team")
+    # Address of the event's cover image, as returned by POST /api/uploads/images.
+    image_url: Mapped[str | None] = mapped_column(String(500), default=None)
     created_by: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), default=None
     )

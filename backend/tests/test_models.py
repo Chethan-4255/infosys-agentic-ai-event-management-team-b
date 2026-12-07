@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 
 import pytest
 from sqlalchemy import Engine, inspect, select
+from sqlalchemy import event as sa_event
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -213,6 +214,45 @@ def test_postgresql_url_uses_the_psycopg_driver() -> None:
 
     assert engine.dialect.name == "postgresql"
     assert engine.driver == "psycopg"
+    engine.dispose()
+
+
+@pytest.mark.parametrize("scheme", ["postgres://", "postgresql://"])
+def test_plain_postgresql_urls_are_given_the_psycopg_driver(scheme: str) -> None:
+    engine = create_db_engine(f"{scheme}user:secret@db.example.com:6543/postgres")
+
+    assert engine.driver == "psycopg"
+    assert engine.url.host == "db.example.com"
+    assert engine.url.port == 6543
+    engine.dispose()
+
+
+def test_postgresql_connections_do_not_use_prepared_statements() -> None:
+    """A pooler in transaction mode (Supabase on port 6543) cannot keep them."""
+    engine = create_db_engine("postgresql://user:secret@db.example.com:6543/postgres")
+    seen: dict[str, object] = {}
+
+    class StopBeforeConnecting(Exception):
+        """Raised so the test never opens a real network connection."""
+
+    @sa_event.listens_for(engine, "do_connect")
+    def capture(_dialect: object, _record: object, _args: object, options: dict) -> None:
+        seen.update(options)
+        raise StopBeforeConnecting
+
+    with pytest.raises(StopBeforeConnecting):
+        engine.connect()
+
+    assert seen["prepare_threshold"] is None
+    assert seen["host"] == "db.example.com"
+    engine.dispose()
+
+
+def test_sqlite_engine_is_not_given_postgresql_options() -> None:
+    engine = create_db_engine("sqlite://")
+
+    with engine.connect() as connection:
+        assert connection.dialect.name == "sqlite"
     engine.dispose()
 
 

@@ -1,7 +1,7 @@
 """Event endpoints: create, search, view, update, and cancel.
 
-Any logged-in user can search and view events. Only an ADMIN can create, update,
-or cancel one.
+Anyone can search and view events, without logging in. Only an ADMIN can create,
+update, or cancel one.
 """
 
 from __future__ import annotations
@@ -11,7 +11,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Query, status
 
-from api.deps import AdminUser, CurrentUser, DbSession
+from api.deps import AdminUser, DbSession
 from models import Event
 from schemas.event import (
     EventCancelled,
@@ -44,7 +44,6 @@ def create_event(data: EventCreate, admin: AdminUser, db: DbSession) -> Event:
 
 @router.get("", response_model=EventList)
 def list_events(
-    _user: CurrentUser,
     db: DbSession,
     query: Annotated[
         str | None, Query(max_length=200, description="Keyword in the title or description.")
@@ -52,6 +51,10 @@ def list_events(
     category: Annotated[str | None, Query(max_length=50)] = None,
     event_status: Annotated[EventStatusName | None, Query(alias="status")] = None,
     venue_id: Annotated[int | None, Query(ge=1)] = None,
+    location: Annotated[
+        str | None,
+        Query(max_length=200, description="City or venue name, matched in the venue."),
+    ] = None,
     start_date: Annotated[
         date | None, Query(description="Only events on or after this date (YYYY-MM-DD).")
     ] = None,
@@ -60,7 +63,7 @@ def list_events(
     ] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
 ) -> EventList:
-    """Search events. Every filter is optional; results are ordered by start time."""
+    """Search events. Every filter is optional; results are ordered by start time. Public."""
     from_time = (
         datetime.combine(start_date, time.min, tzinfo=timezone.utc) if start_date else None
     )
@@ -71,6 +74,7 @@ def list_events(
         category=category,
         status=event_status,
         venue_id=venue_id,
+        location=location,
         from_time=from_time,
         to_time=to_time,
         limit=limit,
@@ -83,8 +87,8 @@ def list_events(
     response_model=EventRead,
     responses={404: {"description": "The event does not exist."}},
 )
-def get_event(event_id: int, _user: CurrentUser, db: DbSession) -> Event:
-    """Return one event with its venue and seat counts."""
+def get_event(event_id: int, db: DbSession) -> Event:
+    """Return one event with its venue and seat counts. Public."""
     return event_service.get_event(db, event_id)
 
 

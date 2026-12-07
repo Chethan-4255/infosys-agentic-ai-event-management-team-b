@@ -156,6 +156,37 @@ def test_search_filters_by_keyword_category_status_and_venue(db_session: Session
     assert len(titles(limit=2)) == 2
 
 
+def test_search_by_location_matches_the_venue_name_or_location(db_session: Session) -> None:
+    hitex = make_venue(
+        db_session, name="HITEX Exhibition Centre", location="Izzat Nagar, Hyderabad, Telangana"
+    )
+    nimhans = make_venue(
+        db_session, name="NIMHANS Convention Centre", location="Hosur Rd, Bengaluru, Karnataka"
+    )
+    make_event(db_session, hitex, title="Cloud Native Day", category="conference")
+    make_event(db_session, nimhans, title="GenAI Build Night", category="ai-ml")
+    make_event(
+        db_session,
+        nimhans,
+        title="Namma Hack",
+        category="hackathon",
+        start_time=TEN_AM + hours(24),
+        end_time=TEN_AM + hours(48),
+    )
+    db_session.commit()
+
+    def titles(**filters: object) -> list[str]:
+        return [event.title for event in search_events(db_session, **filters)]
+
+    assert titles(location="Bengaluru") == ["GenAI Build Night", "Namma Hack"]
+    assert titles(location="  bengaluru ") == ["GenAI Build Night", "Namma Hack"]
+    assert titles(location="karnataka", category="hackathon") == ["Namma Hack"]
+    assert titles(location="hitex") == ["Cloud Native Day"]
+    assert titles(location="Hyderabad", query="genai") == []
+    assert titles(location="100%") == []
+    assert len(titles(location="")) == 3
+
+
 def test_search_by_period_returns_events_taking_place_inside_it(db_session: Session) -> None:
     venue = make_venue(db_session)
     make_event(db_session, venue, title="Friday", start_time=TEN_AM, end_time=TEN_AM + hours(2))
@@ -251,6 +282,36 @@ def test_cancelled_event_cannot_be_updated(db_session: Session) -> None:
 
     with pytest.raises(ConflictError, match="cancelled and cannot be updated"):
         update_event(db_session, event.id, EventUpdate(title="New title"))
+
+
+# --- image ----------------------------------------------------------------------------
+
+IMAGE_URL = "https://img.example.com/events/2027/01/0123456789abcdef0123456789abcdef.webp"
+
+
+def test_create_event_saves_the_image_url(db_session: Session) -> None:
+    venue = make_venue(db_session)
+
+    with_image = create_event(db_session, new_event(venue.id, image_url=IMAGE_URL))
+    without = create_event(
+        db_session, new_event(venue.id, start_time=TEN_AM + hours(24), end_time=TEN_AM + hours(26))
+    )
+
+    assert with_image.image_url == IMAGE_URL
+    assert EventRead.model_validate(with_image).image_url == IMAGE_URL
+    assert without.image_url is None
+
+
+def test_update_keeps_the_image_unless_it_is_sent(db_session: Session) -> None:
+    event = make_event(db_session, make_venue(db_session), image_url=IMAGE_URL)
+    db_session.commit()
+
+    renamed = update_event(db_session, event.id, EventUpdate(title="Renamed"))
+    assert renamed.image_url == IMAGE_URL
+
+    cleared = update_event(db_session, event.id, EventUpdate(image_url=None))
+    assert cleared.image_url is None
+    assert cleared.title == "Renamed"
 
 
 # --- cancel ---------------------------------------------------------------------------

@@ -20,6 +20,24 @@ def _clean_required_text(value: str) -> str:
     return cleaned
 
 
+def _clean_image_url(value: str | None) -> str | None:
+    """Trim an image address; blank means the event has no image.
+
+    The value is normally the ``url`` returned by POST /api/uploads/images. A path
+    on the same site, such as ``/images/workshop.webp``, is accepted as well.
+    """
+    if value is None:
+        return None
+    cleaned = value.strip()
+    if not cleaned:
+        return None
+    is_web_address = cleaned.startswith(("https://", "http://"))
+    is_site_path = cleaned.startswith("/") and not cleaned.startswith("//")
+    if not (is_web_address or is_site_path) or any(character.isspace() for character in cleaned):
+        raise ValueError("image_url must be an http(s) address or a path starting with '/'.")
+    return cleaned
+
+
 class EventCreate(BaseModel):
     """Body of POST /api/events."""
 
@@ -31,11 +49,21 @@ class EventCreate(BaseModel):
     description: str = Field(default="", max_length=5000, description="What the event is about.")
     category: str = Field(default="general", max_length=50, description="For example 'workshop'.")
     organizer: str = Field(default="Event Team", max_length=150, description="Who runs the event.")
+    image_url: str | None = Field(
+        default=None,
+        max_length=500,
+        description="Cover image address, as returned by POST /api/uploads/images.",
+    )
 
     @field_validator("title", "organizer")
     @classmethod
     def text_must_not_be_blank(cls, value: str) -> str:
         return _clean_required_text(value)
+
+    @field_validator("image_url")
+    @classmethod
+    def image_url_is_an_address(cls, value: str | None) -> str | None:
+        return _clean_image_url(value)
 
     @field_validator("description")
     @classmethod
@@ -70,11 +98,21 @@ class EventUpdate(BaseModel):
     description: str | None = Field(default=None, max_length=5000)
     category: str | None = Field(default=None, max_length=50)
     organizer: str | None = Field(default=None, max_length=150)
+    image_url: str | None = Field(
+        default=None,
+        max_length=500,
+        description="New cover image address. Send null or an empty string to remove the image.",
+    )
 
     @field_validator("title", "organizer")
     @classmethod
     def text_must_not_be_blank(cls, value: str | None) -> str | None:
         return None if value is None else _clean_required_text(value)
+
+    @field_validator("image_url")
+    @classmethod
+    def image_url_is_an_address(cls, value: str | None) -> str | None:
+        return _clean_image_url(value)
 
     @field_validator("description")
     @classmethod
@@ -109,6 +147,7 @@ class EventRead(BaseModel):
     status: str
     category: str
     organizer: str
+    image_url: str | None
     created_by: int | None
     confirmed_registrations: int
     available_seats: int

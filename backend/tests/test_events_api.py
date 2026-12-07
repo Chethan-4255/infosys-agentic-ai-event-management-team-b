@@ -169,12 +169,66 @@ def test_list_filters_by_keyword_category_status_and_date(
     assert titles(start_date="2027-01-15", end_date="2027-01-16", limit=1) == ["LangGraph Workshop"]
 
 
-def test_list_rejects_invalid_filters_and_requires_login(client: TestClient, user: User) -> None:
+def test_list_filters_by_the_city_or_name_of_the_venue(
+    client: TestClient, db_session: Session
+) -> None:
+    hitex = make_venue(
+        db_session, name="HITEX Exhibition Centre", location="Izzat Nagar, Hyderabad, Telangana"
+    )
+    nimhans = make_venue(
+        db_session, name="NIMHANS Convention Centre", location="Hosur Rd, Bengaluru, Karnataka"
+    )
+    make_event(db_session, hitex, title="Cloud Native Day", category="conference")
+    make_event(db_session, nimhans, title="GenAI Build Night", category="ai-ml")
+    db_session.commit()
+
+    def titles(**params: object) -> list[str]:
+        response = client.get("/api/events", params=params)
+        assert response.status_code == 200
+        return [event["title"] for event in response.json()["events"]]
+
+    assert titles(location="bengaluru") == ["GenAI Build Night"]
+    assert titles(location="Telangana") == ["Cloud Native Day"]
+    assert titles(location="hitex") == ["Cloud Native Day"]
+    assert titles(location="Bengaluru", category="conference") == []
+    assert titles(location="Mumbai") == []
+    assert len(titles(location="  ")) == 2
+
+
+def test_list_rejects_invalid_filters(client: TestClient, user: User) -> None:
     headers = auth_headers(user)
 
     assert client.get("/api/events?status=postponed", headers=headers).status_code == 422
     assert client.get("/api/events?limit=0", headers=headers).status_code == 422
-    assert client.get("/api/events").status_code == 401
+
+
+def test_events_can_be_read_without_logging_in(
+    client: TestClient, venue: Venue, db_session: Session
+) -> None:
+    event = make_event(db_session, venue, title="Open Day")
+    db_session.commit()
+
+    listed = client.get("/api/events")
+    fetched = client.get(f"/api/events/{event.id}")
+    missing = client.get("/api/events/99")
+
+    assert listed.status_code == 200
+    assert [item["title"] for item in listed.json()["events"]] == ["Open Day"]
+    assert fetched.status_code == 200
+    assert fetched.json()["venue_name"] == "Innovation Hub"
+    assert missing.status_code == 404
+
+
+def test_changing_an_event_still_needs_a_login(
+    client: TestClient, venue: Venue, db_session: Session
+) -> None:
+    event = make_event(db_session, venue)
+    db_session.commit()
+
+    assert client.post("/api/events", json=new_event(venue.id)).status_code == 401
+    assert client.put(f"/api/events/{event.id}", json={"capacity": 10}).status_code == 401
+    assert client.delete(f"/api/events/{event.id}").status_code == 401
+    assert client.post(f"/api/events/{event.id}/register").status_code == 401
 
 
 def test_get_returns_one_event_with_seat_counts(
@@ -240,6 +294,94 @@ def test_update_enforces_the_booking_rules(
     assert above_venue.status_code == 400
     assert unknown.status_code == 404
     assert as_user.status_code == 403
+
+
+# --- image_url ------------------------------------------------------------------------
+
+IMAGE_URL = "https://img.example.com/events/2027/01/0123456789abcdef0123456789abcdef.webp"
+
+
+def test_event_can_be_created_with_an_image_and_read_back(
+    client: TestClient, admin: User, venue: Venue
+) -> None:
+    headers = auth_headers(admin)
+
+    created = client.post(
+        "/api/events", json=new_event(venue.id, image_url=f"  {IMAGE_URL} "), headers=headers
+    )
+    event_id = created.json()["id"]
+    fetched = client.get(f"/api/events/{event_id}", headers=headers)
+    listed = client.get("/api/events", headers=headers)
+
+    assert created.status_code == 201
+    assert created.json()["image_url"] == IMAGE_URL
+    assert fetched.json()["image_url"] == IMAGE_URL
+    assert listed.json()["events"][0]["image_url"] == IMAGE_URL
+
+
+def test_event_without_an_image_returns_null(
+    client: TestClient, admin: User, venue: Venue
+) -> None:
+    response = client.post("/api/events", json=new_event(venue.id), headers=auth_headers(admin))
+
+    assert response.status_code == 201
+    assert response.json()["image_url"] is None
+
+
+@pytest.mark.parametrize(
+    "image_url",
+    [
+        "javascript:alert(1)",
+        "ftp://example.com/a.webp",
+        "poster.webp",
+        "//example.com/a.webp",
+        "https://example.com/a b.webp",
+        "https://example.com/" + "a" * 500,
+    ],
+)
+def test_image_url_must_be_a_web_address_or_site_path(
+    client: TestClient, admin: User, venue: Venue, image_url: str
+) -> None:
+    response = client.post(
+        "/api/events", json=new_event(venue.id, image_url=image_url), headers=auth_headers(admin)
+    )
+
+    assert response.status_code == 422
+
+
+def test_image_can_be_set_changed_and_removed_by_update(
+    client: TestClient, admin: User, venue: Venue, db_session: Session
+) -> None:
+    event = make_event(db_session, venue)
+    db_session.commit()
+    url = f"/api/events/{event.id}"
+    headers = auth_headers(admin)
+
+    added = client.put(url, json={"image_url": IMAGE_URL}, headers=headers)
+    kept = client.put(url, json={"title": "Renamed"}, headers=headers)
+    site_path = client.put(url, json={"image_url": "/images/events/workshop.webp"}, headers=headers)
+    removed = client.put(url, json={"image_url": None}, headers=headers)
+
+    assert added.json()["image_url"] == IMAGE_URL
+    assert kept.json()["title"] == "Renamed"
+    assert kept.json()["image_url"] == IMAGE_URL
+    assert site_path.json()["image_url"] == "/images/events/workshop.webp"
+    assert removed.status_code == 200
+    assert removed.json()["image_url"] is None
+
+
+def test_an_empty_image_url_removes_the_image(
+    client: TestClient, admin: User, venue: Venue, db_session: Session
+) -> None:
+    event = make_event(db_session, venue, image_url=IMAGE_URL)
+    db_session.commit()
+
+    response = client.put(
+        f"/api/events/{event.id}", json={"image_url": ""}, headers=auth_headers(admin)
+    )
+
+    assert response.status_code == 200
+    assert response.json()["image_url"] is None
 
 
 # --- DELETE /api/events/{id} ----------------------------------------------------------

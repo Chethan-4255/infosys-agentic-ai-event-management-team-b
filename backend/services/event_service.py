@@ -110,6 +110,7 @@ def create_event(session: Session, data: EventCreate, created_by: int | None = N
         capacity=data.capacity,
         category=data.category,
         organizer=data.organizer,
+        image_url=data.image_url,
         created_by=created_by,
     )
     session.add(event)
@@ -127,11 +128,14 @@ def search_events(
     from_time: datetime | None = None,
     to_time: datetime | None = None,
     limit: int = 20,
+    location: str | None = None,
 ) -> list[Event]:
     """Return events that match every filter that is given, earliest first.
 
-    ``query`` is matched against the title and description. ``from_time`` and
-    ``to_time`` select events that take place at any point inside that period.
+    ``query`` is matched against the title and description. ``location`` is matched
+    against the venue's name and location, so a city name finds the events held there.
+    ``from_time`` and ``to_time`` select events that take place at any point inside
+    that period.
     """
     statement = (
         select(Event)
@@ -153,6 +157,16 @@ def search_events(
         statement = statement.where(Event.status == status)
     if venue_id is not None:
         statement = statement.where(Event.venue_id == venue_id)
+    if location and location.strip():
+        place = location.strip().lower()
+        statement = statement.where(
+            Event.venue.has(
+                or_(
+                    func.lower(Venue.name).contains(place, autoescape=True),
+                    func.lower(Venue.location).contains(place, autoescape=True),
+                )
+            )
+        )
     if from_time is not None:
         statement = statement.where(Event.end_time >= as_utc(from_time))
     if to_time is not None:
@@ -186,6 +200,9 @@ def update_event(session: Session, event_id: int, data: EventUpdate) -> Event:
         raise ConflictError(f"Event {event_id} is cancelled and cannot be updated.")
 
     changes = data.model_dump(exclude_unset=True, exclude_none=True)
+    if "image_url" in data.model_fields_set:
+        # Unlike the other fields, a null image is a real change: it removes the image.
+        changes["image_url"] = data.image_url
     new_capacity = changes.get("capacity", event.capacity)
     start, end = validate_time_window(
         changes.get("start_time", event.start_time),
