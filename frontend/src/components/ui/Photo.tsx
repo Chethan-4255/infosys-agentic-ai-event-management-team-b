@@ -1,4 +1,5 @@
 import Image from "next/image";
+import { canOptimize } from "../../lib/images";
 
 interface PhotoProps {
   src: string;
@@ -14,8 +15,8 @@ interface PhotoProps {
  * A picture that fills its parent and is cropped to it.
  * The parent sets the shape and needs `relative overflow-hidden`.
  *
- * Pictures that ship with the site (paths starting with "/") are resized by Next.
- * Uploaded pictures are already WebP at a sensible size, so they are shown as they are.
+ * Pictures that ship with the site and pictures in the R2 bucket are resized by Next
+ * and cached by Vercel, so a card loads a small copy. Any other address is shown as it is.
  */
 export default function Photo({ src, alt, sizes, eager = false, className = "" }: PhotoProps) {
   return (
@@ -24,7 +25,7 @@ export default function Photo({ src, alt, sizes, eager = false, className = "" }
       alt={alt}
       fill
       sizes={sizes}
-      unoptimized={!src.startsWith("/")}
+      unoptimized={!canOptimize(src)}
       loading={eager ? "eager" : "lazy"}
       className={`object-cover ${className}`}
     />
